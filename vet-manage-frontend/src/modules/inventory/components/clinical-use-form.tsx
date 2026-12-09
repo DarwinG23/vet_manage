@@ -1,16 +1,20 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useToast } from '../../../common/components/toast-context';
-import { formatConsultationDate, validateClinicalUseDraft } from '../schemas/clinical-use';
+import { formatConsultationDate, pickClinicalUseBatch, unitsLabel, validateClinicalUseDraft } from '../schemas/clinical-use';
 import type { ClinicalUseFieldErrors, ClinicalUseFormInput } from '../schemas/clinical-use';
-import type { ClinicalUseDraft, Consultation, Product } from '../types';
+import { inventoryApi } from '../services/inventory-api';
+import type { ClinicalUseDraft, Consultation, Product, ProductDetail } from '../types';
 
 type Props = {
   consultations: Consultation[];
   products: Product[];
   onSubmit: (draft: ClinicalUseDraft) => Promise<void>;
 };
+type ProductLoad =
+  | { status: 'idle' | 'loading' | 'error'; product: null }
+  | { status: 'ready'; product: ProductDetail };
 
 const EMPTY: ClinicalUseFormInput = { appointmentId: '', productId: '', quantity: '' };
 
@@ -19,13 +23,34 @@ export function ClinicalUseForm({ consultations, products, onSubmit }: Props) {
   const [errors, setErrors] = useState<ClinicalUseFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Lotes del producto seleccionado, para avisar de la falta de existencias antes de confirmar.
+  const [productLoad, setProductLoad] = useState<ProductLoad>({ status: 'idle', product: null });
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const submitting = useRef(false);
   const { confirm } = useToast();
+  const productId = draft.productId;
+
+  useEffect(() => {
+    if (!productId) return;
+    let cancelled = false;
+    inventoryApi.getProduct(productId).then((product) => {
+      if (!cancelled) setProductLoad({ status: 'ready', product });
+    }).catch(() => {
+      if (!cancelled) setProductLoad({ status: 'error', product: null });
+    });
+    return () => { cancelled = true; };
+  }, [productId, loadAttempt]);
 
   function update(field: keyof ClinicalUseFormInput, value: string) {
     setDraft((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
     setFormError(null);
+    if (field === 'productId') setProductLoad({ status: value ? 'loading' : 'idle', product: null });
+  }
+
+  function reloadProduct() {
+    setProductLoad({ status: 'loading', product: null });
+    setLoadAttempt((value) => value + 1);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -36,24 +61,33 @@ export function ClinicalUseForm({ consultations, products, onSubmit }: Props) {
       setErrors(validation.errors);
       return;
     }
+    if (productLoad.status !== 'ready') return;
+    const { batch, error } = pickClinicalUseBatch(productLoad.product.batches, validation.value.quantity);
+    if (!batch) {
+      setErrors({ quantity: error });
+      return;
+    }
     submitting.current = true;
     setBusy(true);
     setErrors({});
     setFormError(null);
     try {
-      const product = products.find(({ id }) => id === draft.productId);
       const consultation = consultations.find(({ id }) => id === draft.appointmentId);
       const accepted = await confirm(
-        `Se descontarán ${validation.value.quantity} unidades de ${product?.name} por uso en la consulta N.º ${consultation?.number} de ${consultation?.patientName}.`,
+        `Se descontará${validation.value.quantity === 1 ? '' : 'n'} ${unitsLabel(validation.value.quantity)} de ${productLoad.product.name} del lote ${batch.code} por uso en la consulta N.º ${consultation?.number} de ${consultation?.patientName}.`,
         'Confirmar salida',
         'success',
+        'No',
+        'Confirmar salida por uso clínico',
       );
       if (!accepted) return;
       await onSubmit(validation.value);
       // Conserva la consulta para registrar otro producto utilizado en ella.
       setDraft((current) => ({ ...EMPTY, appointmentId: current.appointmentId }));
+      setProductLoad({ status: 'idle', product: null });
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'No se pudo registrar la salida por uso clínico');
+      reloadProduct();
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -85,7 +119,7 @@ export function ClinicalUseForm({ consultations, products, onSubmit }: Props) {
         <div className="form-section">
           <div className="form-section__heading">
             <span className="section-number">02</span>
-            <div><h3>Producto utilizado</h3><p>El sistema elige automáticamente el lote vigente que caduca primero.</p></div>
+            <div><h3>Producto utilizado</h3><p>El sistema descuenta de un único lote vigente: el que caduca primero y cubre toda la cantidad.</p></div>
           </div>
           <div className="form-grid">
             <label className="field">
@@ -102,12 +136,19 @@ export function ClinicalUseForm({ consultations, products, onSubmit }: Props) {
               {errors.quantity ? <small className="field-error" role="alert">{errors.quantity}</small> : <small>Número entero mayor que cero.</small>}
             </label>
           </div>
+          {productLoad.status === 'loading' && <p className="write-off-hint" role="status">Cargando existencias del producto…</p>}
+          {productLoad.status === 'error' && (
+            <div className="write-off-load-error" role="alert">
+              <span>No se pudieron cargar las existencias del producto.</span>
+              <button className="button button--ghost button--small" type="button" onClick={reloadProduct}>Reintentar</button>
+            </div>
+          )}
           {formError && <p className="write-off-error" role="alert">{formError}</p>}
         </div>
 
         <div className="form-actions">
           <Link className="button button--ghost" to="/inventory/products">Cancelar</Link>
-          <button className="button button--primary" type="submit">{busy ? 'Registrando…' : 'Registrar salida'}</button>
+          <button className="button button--primary" type="submit" disabled={productLoad.status === 'loading' || productLoad.status === 'error'}>{busy ? 'Registrando…' : 'Registrar salida'}</button>
         </div>
       </fieldset>
     </form>

@@ -1,4 +1,4 @@
-import type { ClinicalUseDraft } from '../types';
+import type { ClinicalUseDraft, ProductBatch } from '../types';
 
 export type ClinicalUseFormInput = { appointmentId: string; productId: string; quantity: string };
 export type ClinicalUseFieldErrors = Partial<Record<keyof ClinicalUseFormInput, string>>;
@@ -21,10 +21,21 @@ export function validateClinicalUseDraft(draft: ClinicalUseFormInput): ClinicalU
   return { valid: true, value: { appointmentId: draft.appointmentId, productId: draft.productId, quantity } };
 }
 
-const dateFormat = new Intl.DateTimeFormat('es-EC', {
-  timeZone: 'America/Guayaquil', dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23',
-});
+export { formatDateTime as formatConsultationDate } from './date-format';
 
-export function formatConsultationDate(value: string) {
-  return dateFormat.format(new Date(value));
+export const unitsLabel = (quantity: number) => `${quantity} ${quantity === 1 ? 'unidad' : 'unidades'}`;
+
+// Misma regla y mensajes que la API: se descuenta de un único lote vigente, el que caduca
+// primero entre los que cubren toda la cantidad. Los lotes llegan ordenados por caducidad.
+export function pickClinicalUseBatch(batches: readonly ProductBatch[], quantity: number) {
+  const usable = batches.filter(({ availableQuantity, expirationStatus }) => availableQuantity > 0 && expirationStatus === 'NOT_EXPIRED');
+  const batch = usable.find(({ availableQuantity }) => availableQuantity >= quantity);
+  if (batch) return { batch, error: null };
+  const total = usable.reduce((sum, { availableQuantity }) => sum + availableQuantity, 0);
+  const first = usable[0];
+  const error = !first || total < quantity
+    ? `Unidades de producto insuficiente. Cantidad actual en stock: ${total}`
+    : `Unidades de producto insuficiente en un solo lote. La salida se descuenta de un único lote y ninguno tiene ${quantity} unidades: `
+      + `el lote ${first.code}, que caduca primero, tiene ${first.availableQuantity} unidades disponibles (existencias totales: ${total}).`;
+  return { batch: null, error };
 }

@@ -4,6 +4,7 @@ import { ApiException } from '../../../common/errors/api-exception.js';
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service.js';
 import type { RegisterClinicalUseDto } from '../dtos/register-clinical-use.dto.js';
 import { validateClinicalUseInput } from './clinical-use-input.service.js';
+import { insufficientStockMessage } from './clinical-use-input.service.js';
 import { isExpirationDateExpired } from './expiration-alerts.service.js';
 
 const personName = { select: { firstName: true, lastName: true } } as const;
@@ -110,19 +111,15 @@ export class ClinicalUsesService {
       if (batch) return batch;
     }
 
-    const balances = (await this.findUsableBatches(tx, productId)).map(({ availableQuantity }) => availableQuantity);
-    const stock = balances.reduce((total, balance) => total + balance, 0);
-    const largest = Math.max(0, ...balances);
-    throw ApiException.conflict(
-      `Unidades de producto insuficiente. Cantidad actual en stock: ${stock}${largest < stock ? ` (máximo por lote: ${largest})` : ''}`,
-    );
+    throw ApiException.conflict(insufficientStockMessage(await this.findUsableBatches(tx, productId), quantity));
   }
 
   private async findUsableBatches(tx: Prisma.TransactionClient, productId: string) {
     const batches = await tx.batch.findMany({
       where: { productId, availableQuantity: { gt: 0 } },
-      select: { id: true, availableQuantity: true, expirationDate: true },
-      orderBy: [{ expirationDate: 'asc' }, { createdAt: 'asc' }, { code: 'asc' }],
+      select: { id: true, code: true, availableQuantity: true, expirationDate: true },
+      // Mismo orden que el detalle del producto, para que el formulario anticipe el lote.
+      orderBy: [{ expirationDate: 'asc' }, { code: 'asc' }],
     });
     return batches.filter(({ expirationDate }) => !isExpirationDateExpired(expirationDate));
   }

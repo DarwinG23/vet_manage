@@ -30,3 +30,16 @@ export function validateClinicalUseInput(input: RegisterClinicalUseDto): Clinica
   if (Object.keys(errors).length > 0 || typeof quantity !== 'number') return { valid: false, value: null, errors };
   return { valid: true, value: { appointmentId, productId, quantity }, errors: {} };
 }
+
+// HU-07: explica por qué no alcanza. La salida se descuenta de un único lote vigente,
+// así que el total puede cubrir la cantidad aunque ningún lote por sí solo lo haga.
+export function insufficientStockMessage(
+  usableBatches: readonly { code: string; availableQuantity: number }[],
+  quantity: number,
+) {
+  const total = usableBatches.reduce((sum, { availableQuantity }) => sum + availableQuantity, 0);
+  const first = usableBatches[0];
+  if (!first || total < quantity) return `Unidades de producto insuficiente. Cantidad actual en stock: ${total}`;
+  return `Unidades de producto insuficiente en un solo lote. La salida se descuenta de un único lote y ninguno tiene ${quantity} unidades: `
+    + `el lote ${first.code}, que caduca primero, tiene ${first.availableQuantity} unidades disponibles (existencias totales: ${total}).`;
+}

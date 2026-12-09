@@ -60,6 +60,7 @@ La historia no define estos puntos:
 
 - **Consulta:** es una cita de tipo `CONSULTA` que no esté cancelada ni marcada como inasistencia. La atención clínica (HU-30 del Módulo 1) todavía no está implementada. No se restringe al veterinario asignado a la cita.
 - **Lote:** se descuenta de un solo lote, el que caduca primero entre los que cubren toda la cantidad, como en ventas (HU-08). Si ninguno la cubre, se rechaza.
+  Si el total alcanza pero ningún lote por sí solo, el mensaje lo explica e indica las unidades del lote que caduca primero.
 - **Lotes caducados:** no se utilizan ni se cuentan como disponibles.
 
 ## Resultados de los escenarios de aceptación
@@ -73,3 +74,12 @@ Ejecutados el 2026-12-08 contra la API en Docker Compose con `veterinario@vetman
 | 3. Cantidades inválidas | ✅ `0`, `-1`, `2.5` y `abc` → `400` «La cantidad utilizada debe ser un número entero mayor que cero»; sin cambios. |
 
 Control de acceso: Cajero y Bodeguero `403`; sin sesión `401`.
+
+## Defectos corregidos (Sprint 3)
+
+| Defecto | Caso | Corrección |
+|---|---|---|
+| DEF-011 | CP-177 | La ventana de confirmación se titula «Confirmar salida por uso clínico», indica el lote que se usará y escribe «1 unidad» en singular. |
+| DEF-012 | CP-179 | Al elegir el producto se consultan sus lotes; si no hay existencias suficientes se avisa antes de pedir la confirmación. |
+| DEF-013 | CP-187 | Si el total alcanza pero ningún lote, el mensaje explica que se usa un único lote y muestra las unidades del que caduca primero. Ejemplo: «… el lote L-ANT-001, que caduca primero, tiene 14 unidades disponibles (existencias totales: 34).» |
+| DEF-014 | CP-178 | El detalle del lote muestra la caducidad y la fecha de los movimientos en día/mes/año con hora de 24 horas (por ejemplo, 23/10/2027 y 09/12/2026 12:12). |

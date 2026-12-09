@@ -1,15 +1,15 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../../common/components/toast';
 import { ApiError } from '../../../infrastructure/api/http-client';
 import { inventoryApi } from '../services/inventory-api';
-import type { ClinicalUseResult, Consultation, Product } from '../types';
+import type { ClinicalUseResult, Consultation, Product, ProductBatch, ProductDetail } from '../types';
 import { ClinicalUsePage } from './clinical-use-page';
 
 vi.mock('../services/inventory-api', () => ({ inventoryApi: {
-  listConsultations: vi.fn(), listProducts: vi.fn(), registerClinicalUse: vi.fn(),
+  listConsultations: vi.fn(), listProducts: vi.fn(), getProduct: vi.fn(), registerClinicalUse: vi.fn(),
 } }));
 
 const consultation: Consultation = {
@@ -19,6 +19,10 @@ const product: Product = {
   id: 'product-1', code: 'PR-1', name: 'Antiparasitario X', unitPrice: '10', stock: 40, minimumStock: null,
   category: { id: 'c-1', name: 'Medicamentos' }, brand: { id: 'b-1', name: 'Prueba' }, createdAt: '2026-12-01',
 };
+const lot = (code: string, availableQuantity: number, expirationStatus: ProductBatch['expirationStatus'] = 'NOT_EXPIRED'): ProductBatch =>
+  ({ id: code, code, availableQuantity, expirationStatus, expirationDate: '2027-10-23' });
+const detail = (batches: ProductBatch[]): ProductDetail => ({ ...product, batches });
+
 const result: ClinicalUseResult = {
   product: { id: 'product-1', stock: 37 },
   movement: {
@@ -36,6 +40,7 @@ async function fillAndSubmit(quantity: string) {
   const user = userEvent.setup();
   await user.selectOptions(await screen.findByRole('combobox', { name: 'Consulta' }), 'cita-1');
   await user.selectOptions(screen.getByRole('combobox', { name: 'Producto' }), 'product-1');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Registrar salida' })).toBeEnabled());
   await user.type(screen.getByRole('textbox', { name: 'Cantidad utilizada' }), quantity);
   await user.click(screen.getByRole('button', { name: 'Registrar salida' }));
   return user;
@@ -49,6 +54,7 @@ describe('ClinicalUsePage (HU-07)', () => {
     vi.resetAllMocks();
     vi.mocked(inventoryApi.listConsultations).mockResolvedValue([consultation]);
     vi.mocked(inventoryApi.listProducts).mockResolvedValue([product]);
+    vi.mocked(inventoryApi.getProduct).mockResolvedValue(detail([lot('L-ANT-001', 20), lot('L-ANT-002', 20)]));
     vi.mocked(inventoryApi.registerClinicalUse).mockResolvedValue(result);
   });
 
@@ -64,6 +70,41 @@ describe('ClinicalUsePage (HU-07)', () => {
     expect(screen.getByRole('option', { name: /Antiparasitario X \(Existencias: 37\)/ })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Consulta' })).toHaveValue('cita-1');
     expect(screen.getByRole('textbox', { name: 'Cantidad utilizada' })).toHaveValue('');
+  });
+
+  it('DEF-011: la ventana se titula como la acción, indica el lote y usa el singular', async () => {
+    renderPage();
+    await fillAndSubmit('1');
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByRole('heading', { name: 'Confirmar salida por uso clínico' })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Se descontará 1 unidad de Antiparasitario X del lote L-ANT-001 por uso en la consulta N.º 7 de Luna.');
+  });
+
+  it('DEF-012: avisa la falta de existencias antes de pedir la confirmación', async () => {
+    vi.mocked(inventoryApi.getProduct).mockResolvedValue(detail([lot('L-ANT-001', 0), lot('L-VENCIDO', 5, 'EXPIRED')]));
+    renderPage();
+    await fillAndSubmit('1');
+    expect(screen.getByText('Unidades de producto insuficiente. Cantidad actual en stock: 0')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(inventoryApi.registerClinicalUse).not.toHaveBeenCalled();
+  });
+
+  it('DEF-013: explica que se usa un solo lote cuando el total alcanza', async () => {
+    vi.mocked(inventoryApi.getProduct).mockResolvedValue(detail([lot('L-ANT-001', 14), lot('L-ANT-002', 20)]));
+    renderPage();
+    await fillAndSubmit('21');
+    expect(screen.getByText(
+      'Unidades de producto insuficiente en un solo lote. La salida se descuenta de un único lote y ninguno tiene 21 unidades: '
+      + 'el lote L-ANT-001, que caduca primero, tiene 14 unidades disponibles (existencias totales: 34).',
+    )).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('usa el siguiente lote si el primero no cubre la cantidad', async () => {
+    vi.mocked(inventoryApi.getProduct).mockResolvedValue(detail([lot('L-ANT-001', 2), lot('L-ANT-002', 20)]));
+    renderPage();
+    await fillAndSubmit('3');
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Se descontarán 3 unidades de Antiparasitario X del lote L-ANT-002');
   });
 
   it('escenario 2: muestra el rechazo por existencias insuficientes y conserva los datos', async () => {
