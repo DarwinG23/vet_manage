@@ -678,6 +678,23 @@ describe('InventoryService', () => {
     }));
   });
 
+  it('rechaza la edición si otra sesión ya cambió la versión del producto', async () => {
+    const { prisma, tx } = createPrismaMock();
+    tx.product.update.mockRejectedValue({ code: 'P2025' });
+    const service = new InventoryService({
+      ...prisma, product: { ...prisma.product, findUnique: vi.fn().mockResolvedValue({ id: 'product-1' }) },
+    } as never);
+    const expectedUpdatedAt = '2026-11-19T00:00:00.000Z';
+
+    await expect(service.updateProduct('product-1', {
+      code: 'PR-001', name: 'Nombre anterior', description: 'Descripción', unitPrice: 12,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' }, expectedUpdatedAt,
+    })).rejects.toMatchObject({ statusCode: 409 });
+    expect(tx.product.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'product-1', updatedAt: expectedUpdatedAt },
+    }));
+  });
+
   it('rejects a non-positive price when updating a product', async () => {
     const { prisma } = createPrismaMock();
     const service = new InventoryService(prisma as never);

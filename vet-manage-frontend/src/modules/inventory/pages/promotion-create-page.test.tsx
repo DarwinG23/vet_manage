@@ -33,8 +33,8 @@ const secondProduct: Product = {
 const batch = { id: 'batch-1', code: 'L-001', expirationDate: '2026-11-30', availableQuantity: 10, expirationStatus: 'NOT_EXPIRED' as const };
 const secondBatch = { id: 'batch-2', code: 'L-002', expirationDate: '2026-12-08', availableQuantity: 10, expirationStatus: 'NOT_EXPIRED' as const };
 
-const productDetail: ProductDetail = { ...product, batches: [batch] };
-const secondProductDetail: ProductDetail = { ...secondProduct, batches: [secondBatch] };
+const productDetail: ProductDetail = { ...product, updatedAt: product.createdAt, batches: [batch] };
+const secondProductDetail: ProductDetail = { ...secondProduct, updatedAt: secondProduct.createdAt, batches: [secondBatch] };
 const batchDetail: BatchDetail = {
   id: batch.id, productId: product.id, code: batch.code, expirationDate: batch.expirationDate,
   initialQuantity: 10, availableQuantity: batch.availableQuantity,

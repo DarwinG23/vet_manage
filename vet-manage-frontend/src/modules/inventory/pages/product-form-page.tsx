@@ -16,6 +16,7 @@ export function ProductFormPage() {
   const [categories, setCategories] = useState<CatalogItem[]>([]);
   const [brands, setBrands] = useState<CatalogItem[]>([]);
   const [draft, setDraft] = useState<ProductDraft>({ code: '', name: '', description: '', unitPrice: '', category: {}, brand: {} });
+  const [loadedVersion, setLoadedVersion] = useState<{ id: string; updatedAt: string } | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const { showToast } = useToast();
   const [saving, setSaving] = useState(false);
@@ -27,15 +28,20 @@ export function ProductFormPage() {
   const [savingMinimumStock, setSavingMinimumStock] = useState(false);
 
   useEffect(() => {
+    let active = true;
     Promise.all([inventoryApi.listCategories(), inventoryApi.listBrands()]).then(async ([loadedCategories, loadedBrands]) => {
+      if (!active) return;
       setCategories(loadedCategories); setBrands(loadedBrands);
       if (id) {
         const loadedProduct = await inventoryApi.getProduct(id);
+        if (!active) return;
         setDraft({ code: loadedProduct.code, name: loadedProduct.name, description: loadedProduct.description ?? '', unitPrice: loadedProduct.unitPrice, category: { id: loadedProduct.category.id }, brand: { id: loadedProduct.brand.id } });
+        setLoadedVersion({ id, updatedAt: loadedProduct.updatedAt });
         setMinimumStockValue(loadedProduct.minimumStock);
         setMinimumStockDraft(loadedProduct.minimumStock === null ? '' : String(loadedProduct.minimumStock));
       }
-    }).catch(() => showToast('No se pudieron cargar las categorías y marcas.', 'error'));
+    }).catch(() => { if (active) showToast('No se pudieron cargar las categorías y marcas.', 'error'); });
+    return () => { active = false; };
   }, [id, showToast]);
 
   function update(field: keyof ProductDraft, value: string) {
@@ -75,7 +81,7 @@ export function ProductFormPage() {
     } finally { setSavingMinimumStock(false); }
   }
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const validationErrors: FieldErrors = {};
     if (!draft.code.trim()) validationErrors.code = 'El código es obligatorio';
@@ -84,10 +90,19 @@ export function ProductFormPage() {
     if (!draft.category.id) validationErrors.category = 'La categoría es obligatoria';
     if (!draft.brand.id) validationErrors.brand = 'La marca es obligatoria';
     if (!draft.unitPrice || Number(draft.unitPrice) <= 0) validationErrors.unitPrice = 'El precio unitario debe ser mayor que cero';
-    if (Object.keys(validationErrors).length > 0) { setErrors(validationErrors); showToast('Completa los campos obligatorios para continuar.', 'info'); return; }
+    const priceInput = event.currentTarget.querySelector<HTMLInputElement>('input[name="unitPrice"]');
+    if (!validationErrors.unitPrice && priceInput?.validity.stepMismatch) {
+      validationErrors.unitPrice = 'El precio unitario debe ser un número con hasta dos decimales';
+    }
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors);
+      showToast(validationErrors.unitPrice ?? 'Completa los campos obligatorios para continuar.', 'info');
+      return;
+    }
+    if (id && loadedVersion?.id !== id) return;
     setErrors({}); setSaving(true);
     try {
-      if (isEditing && id) await inventoryApi.updateProduct(id, draft);
+      if (id && loadedVersion) await inventoryApi.updateProduct(id, draft, loadedVersion.updatedAt);
       else await inventoryApi.createProduct(draft);
       showToast(isEditing ? 'Producto actualizado correctamente' : 'Producto registrado correctamente', 'success');
       window.setTimeout(() => navigate('/inventory/products'), 700);
@@ -114,9 +129,9 @@ export function ProductFormPage() {
       <form className="product-form" onSubmit={submit} noValidate>
         <div className="form-section"><div className="form-section__heading"><span className="section-number">01</span><div><h3>Identificación</h3><p>Usa un código único para encontrar el producto rápidamente.</p></div></div><div className="form-grid"><Field label="Código del producto" required error={errors.code}><input value={draft.code} onChange={(event) => update('code', event.target.value)} placeholder="Ej. PR-001" aria-invalid={Boolean(errors.code)} /></Field><Field label="Nombre del producto" required error={errors.name}><input value={draft.name} onChange={(event) => update('name', event.target.value)} placeholder="Ej. Alimento para perro" aria-invalid={Boolean(errors.name)} /></Field><Field className="form-grid__full" label="Descripción" required error={errors.description}><textarea value={draft.description} onChange={(event) => update('description', event.target.value)} placeholder="Describe brevemente el producto" rows={3} aria-invalid={Boolean(errors.description)} /></Field></div></div>
         <div className="form-section"><div className="form-section__heading"><span className="section-number">02</span><div><h3>Clasificación</h3><p>Relaciona el producto con una categoría y una marca.</p></div></div><div className="form-grid"><CatalogField label="Categoría" value={draft.category.id ?? ''} options={categories} error={errors.category} onChange={(value) => selectReference('category', value)} onCreate={() => setInlineCreate('category')} />{inlineCreate === 'category' && <CatalogInlineCreate label="Categoría" onCreate={(name) => createReference('category', name)} onCancel={() => setInlineCreate(null)} />}<CatalogField label="Marca" value={draft.brand.id ?? ''} options={brands} error={errors.brand} onChange={(value) => selectReference('brand', value)} onCreate={() => setInlineCreate('brand')} />{inlineCreate === 'brand' && <CatalogInlineCreate label="Marca" onCreate={(name) => createReference('brand', name)} onCancel={() => setInlineCreate(null)} />}</div></div>
-        <div className="form-section"><div className="form-section__heading"><span className="section-number">03</span><div><h3>Precio</h3><p>Define el precio unitario de referencia del producto.</p></div></div><div className="form-grid"><Field label="Precio unitario" required error={errors.unitPrice} hint="Debe ser mayor que cero"><div className="currency-input"><span>$</span><input type="number" min="0.01" step="0.01" value={draft.unitPrice} onChange={(event) => update('unitPrice', event.target.value)} placeholder="0.00" aria-invalid={Boolean(errors.unitPrice)} /></div></Field></div></div>
+        <div className="form-section"><div className="form-section__heading"><span className="section-number">03</span><div><h3>Precio</h3><p>Define el precio unitario de referencia del producto.</p></div></div><div className="form-grid"><Field label="Precio unitario" required error={errors.unitPrice} hint="Debe ser mayor que cero y tener hasta dos decimales"><div className="currency-input"><span>$</span><input name="unitPrice" type="number" min="0.01" step="0.01" value={draft.unitPrice} onChange={(event) => update('unitPrice', event.target.value)} placeholder="0.00" aria-invalid={Boolean(errors.unitPrice)} /></div></Field></div></div>
         {isEditing && <div className="form-section"><div className="form-section__heading"><span className="section-number">04</span><div><h3>Stock mínimo</h3><p>Define el umbral de inventario bajo a partir del cual se debe reabastecer.</p></div></div><div className="form-grid"><Field label="Stock mínimo" hint={`Valor actual: ${formatMinimumStock(minimumStockValue)}`} error={minimumStockError ?? undefined}><input type="text" inputMode="numeric" autoComplete="off" value={minimumStockDraft} onChange={(event) => { setMinimumStockDraft(event.target.value); setMinimumStockError(null); }} placeholder="Ej. 10" aria-label="Stock mínimo" aria-invalid={Boolean(minimumStockError)} /></Field></div><div className="inline-actions" style={{ marginTop: '16px' }}><button className="button button--secondary" type="button" onClick={() => void saveMinimumStock()} disabled={savingMinimumStock}>{savingMinimumStock ? 'Guardando…' : 'Guardar stock mínimo'}</button></div></div>}
-        <div className="form-actions"><Link className="button button--ghost" to="/inventory/products">Cancelar</Link><button className="button button--primary" type="submit" disabled={saving}>{saving ? (isEditing ? 'Guardando…' : 'Registrando…') : (isEditing ? 'Guardar cambios' : 'Registrar producto')}</button></div>
+        <div className="form-actions"><Link className="button button--ghost" to="/inventory/products">Cancelar</Link><button className="button button--primary" type="submit" disabled={saving || (isEditing && loadedVersion?.id !== id)}>{saving ? (isEditing ? 'Guardando…' : 'Registrando…') : (isEditing ? 'Guardar cambios' : 'Registrar producto')}</button></div>
       </form>
     </section>
   );

@@ -26,6 +26,7 @@ vi.mock('../services/inventory-api', () => ({
 const showToast = vi.fn();
 
 const product: ProductDetail = {
+  updatedAt: '2026-11-19T00:00:00.000Z',
   id: 'product-1',
   code: 'PR-001',
   name: 'Alimento para perro',
