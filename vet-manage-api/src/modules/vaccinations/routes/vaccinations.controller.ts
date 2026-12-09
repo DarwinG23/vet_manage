@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiException } from '../../../common/errors/api-exception.js';
 import { success } from '../../../common/errors/api-response.js';
 import { RequirePermissions } from '../../identity/decorators/require-permissions.decorator.js';
@@ -25,8 +25,9 @@ export class VaccinationsController {
 
   @Get('vaccinations/vaccines')
   @RequirePermissions('vaccinations:create')
-  async vaccines() {
-    return success(await this.listVaccines.list());
+  // Con ?patientId= solo devuelve las vacunas de la especie del paciente (DEF-S3-47).
+  async vaccines(@Query('patientId', new ParseUUIDPipe({ optional: true })) patientId?: string) {
+    return success(await this.listVaccines.list(patientId));
   }
 
   @Get('pets/:patientId/vaccinations')

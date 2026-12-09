@@ -3,8 +3,9 @@ import type { FormEvent, ReactNode } from 'react';
 import {
   CalendarIcon, GenderIcon, HeartIcon, PaletteIcon, PawIcon, RulerIcon, ScaleIcon, TagIcon, UserIcon,
 } from '../../../common/components/icons';
+import { apiFieldErrors, generalMessage } from '../../../common/validation/form-errors';
 import { ApiError } from '../../../infrastructure/api/http-client';
-import { emptyPatientForm, maskBirthDate, validatePatientDraft } from '../schemas/patient';
+import { emptyPatientForm, maskBirthDate, sanitizeMeasureInput, validatePatientDraft } from '../schemas/patient';
 import type { PatientField, PatientFieldErrors, PatientFormInput } from '../schemas/patient';
 import { GENDER_LABELS, REPRODUCTIVE_STATUS_LABELS } from '../types';
 import type { ClientOption, RegisterPatientDraft, SpeciesOption } from '../types';
@@ -65,7 +66,8 @@ export function PatientForm({
     const validation = validatePatientDraft(form);
     if (!validation.valid) {
       setErrors(validation.errors);
-      setFormError(validation.message);
+      // Un error de un solo campo se muestra bajo ese campo, sin repetirlo como mensaje general.
+      setFormError(generalMessage(validation.errors, validation.message));
       return;
     }
 
@@ -77,11 +79,13 @@ export function PatientForm({
       // El backend devuelve en `errors` los campos que hay que resaltar.
       const message = cause instanceof Error ? cause.message : 'Error al registrar el paciente';
       if (cause instanceof ApiError) {
-        const fieldErrors: PatientFieldErrors = {};
-        for (const field of cause.errors) if (FIELDS.has(field)) fieldErrors[field as PatientField] = message;
+        // Bajo el campo si el API señala uno solo; si señala varios (p. ej., un duplicado), solo como mensaje general.
+        const fieldErrors = apiFieldErrors<PatientField>(cause.errors, FIELDS, message);
         setErrors(fieldErrors);
+        setFormError(generalMessage(fieldErrors, message));
+      } else {
+        setFormError(message);
       }
-      setFormError(message);
     }
   };
 
@@ -147,12 +151,12 @@ export function PatientForm({
 
           <Field id="patient-weight" label="Peso (kg)" required error={errors.weightKg} icon={<ScaleIcon size={16} />}>
             <input id="patient-weight" value={form.weightKg} inputMode="decimal" placeholder="Ej. 12.5" disabled={busy}
-              aria-invalid={Boolean(errors.weightKg)} onChange={(event) => update('weightKg', event.target.value)} />
+              aria-invalid={Boolean(errors.weightKg)} onChange={(event) => update('weightKg', sanitizeMeasureInput(event.target.value))} />
           </Field>
 
           <Field id="patient-height" label="Talla (cm)" required error={errors.heightCm} icon={<RulerIcon size={16} />}>
             <input id="patient-height" value={form.heightCm} inputMode="decimal" placeholder="Ej. 45" disabled={busy}
-              aria-invalid={Boolean(errors.heightCm)} onChange={(event) => update('heightCm', event.target.value)} />
+              aria-invalid={Boolean(errors.heightCm)} onChange={(event) => update('heightCm', sanitizeMeasureInput(event.target.value))} />
           </Field>
 
           <Field id="patient-color" label="Color" optional error={errors.color} icon={<PaletteIcon size={16} />}>

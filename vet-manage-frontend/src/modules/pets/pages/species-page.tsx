@@ -483,7 +483,7 @@ export function SpeciesPage() {
         </div>
       )}
 
-      {modalOpen && (
+      {(isCreateOpen || editingSpecies !== null) && (
         <div
           className="modal-overlay"
           role="presentation"

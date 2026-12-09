@@ -9,6 +9,7 @@ function build() {
   const tx = { name: 'tx' };
   const prisma = { $transaction: vi.fn(async (run: (client: unknown) => unknown) => run(tx)) };
   const patientRepository = {
+    lockForUpdate: vi.fn(async () => undefined),
     findForStatusChange: vi.fn(async () => ({ id: PATIENT_ID, code: 'PAC-000001', name: 'Firulais', status: 'ACTIVE' })),
     countFuturePendingAppointments: vi.fn(async () => 0),
     updateStatus: vi.fn(async () => ({ id: PATIENT_ID, status: 'INACTIVE' })),
@@ -47,6 +48,13 @@ describe('ChangePatientStatusService.inactivate', () => {
     });
   });
 
+  it('bloquea la fila del paciente antes de leer su estado', async () => {
+    await ctx.service.inactivate(PATIENT_ID, ACTOR_ID);
+
+    expect(ctx.patientRepository.lockForUpdate).toHaveBeenCalledWith(PATIENT_ID, ctx.tx);
+    expect(ctx.patientRepository.lockForUpdate.mock.invocationCallOrder[0]).toBeLessThan(ctx.patientRepository.findForStatusChange.mock.invocationCallOrder[0]);
+  });
+
   it('responde 404 si el paciente no existe', async () => {
     ctx.patientRepository.findForStatusChange.mockResolvedValueOnce(null as never);
 
@@ -71,6 +79,14 @@ describe('ChangePatientStatusService.inactivate', () => {
 
   it('responde 409 si tiene citas futuras pendientes y no audita', async () => {
     ctx.patientRepository.countFuturePendingAppointments.mockResolvedValueOnce(2);
+
+    await expectError(ctx.service.inactivate(PATIENT_ID, ACTOR_ID), 409, PATIENT_STATUS_MESSAGES.futureAppointments);
+    expect(ctx.patientRepository.updateStatus).not.toHaveBeenCalled();
+    expect(ctx.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('responde 409 si tiene una cita en curso y no audita', async () => {
+    ctx.patientRepository.countFuturePendingAppointments.mockResolvedValueOnce(1);
 
     await expectError(ctx.service.inactivate(PATIENT_ID, ACTOR_ID), 409, PATIENT_STATUS_MESSAGES.futureAppointments);
     expect(ctx.patientRepository.updateStatus).not.toHaveBeenCalled();

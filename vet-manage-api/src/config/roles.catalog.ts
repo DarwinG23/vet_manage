@@ -67,8 +67,6 @@ export const ROLES: readonly RoleDefinition[] = [
       'users:change-status', 'users:deactivate',
       'roles:manage-permissions', 'audit:read', 'audit:export',
       'inventory:read',
-        'procedure-types:create', 'procedure-types:read', 'procedure-types:inactivate',
-        'procedures:create', 'procedures:read', 'procedures:deactivate',
       // Especies y razas: el Administrador no tiene acceso (matriz de roles, sección 2.4).
       ...schedulingAdmin,
       'inventory:configure-vat',
@@ -96,10 +94,11 @@ export const ROLES: readonly RoleDefinition[] = [
     description: 'Atiende pacientes y gestiona su historia clínica.',
     category: 'STAFF',
     permissions: [
-      ...clientsAndPetsFull.filter((key) => key !== 'pets:inactivate' && key !== 'pets:activate'),
+      ...clientsAndPetsFull.filter((key) => key !== 'pets:deactivate' && key !== 'pets:activate'),
       ...catalogManagement('species'),
       ...catalogManagement('breeds'),
-      'inventory:read',
+      // HU-07: el Veterinario registra los productos utilizados en una consulta.
+      'inventory:read', 'inventory:register-clinical-use',
       'medical-history:create', 'medical-history:read',
       'consultations:create', 'consultations:correct', 'diagnoses:create',
       'prescriptions:manage', 'prescriptions:read', 'prescriptions:export',
@@ -110,7 +109,8 @@ export const ROLES: readonly RoleDefinition[] = [
       ...clinicalFiles,
       // Agenda: consulta su jornada y registra su disponibilidad diaria.
       'branches:read', 'work-schedules:read', 'saturday-shifts:read',
-      'daily-availability:read', 'daily-availability:manage-own', 'schedule-blocks:read',
+      'daily-availability:manage-own',
+      'resources:read-availability', 'appointments:read',
     ],
   },
   {
@@ -123,7 +123,7 @@ export const ROLES: readonly RoleDefinition[] = [
       'medical-history:read',
       ...preventiveCare,
       'inventory:read',
-      'procedure-types:create', 'procedure-types:read', 'procedure-types:inactivate', 'procedures:create', 'procedures:read', 'procedures:deactivate',
+      'procedure-types:read', 'procedures:read',
       'procedure-reports:create',
       'supplies-used:create',
       ...clinicalFiles,

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { apiFieldErrors, generalMessage } from '../../../common/validation/form-errors';
 import { ApiError } from '../../../infrastructure/api/http-client';
 import {
   emptyVaccinationForm,
@@ -10,6 +11,7 @@ import {
   type VaccinationField,
   type VaccinationFieldErrors,
   type VaccinationFormInput,
+  isDoseDraft,
 } from '../schemas/vaccination';
 import { vaccinationsApi } from '../services/vaccinations-api';
 import type { RegisterVaccinationDraft, VaccineOption } from '../types';
@@ -17,6 +19,7 @@ import type { RegisterVaccinationDraft, VaccineOption } from '../types';
 const FIELDS = new Set<string>(Object.keys(emptyVaccinationForm));
 
 type Props = {
+  patientId: string;
   patientName: string;
   birthDate: string;
   weightKg: number;
@@ -26,7 +29,7 @@ type Props = {
 };
 
 // Registro de vacunación (HU-21). El responsable y la fecha de registro los pone el servidor.
-export function VaccinationForm({ patientName, birthDate, weightKg, onSubmit, onCancel }: Props) {
+export function VaccinationForm({ patientId, patientName, birthDate, weightKg, onSubmit, onCancel }: Props) {
   const [form, setForm] = useState<VaccinationFormInput>(emptyVaccinationForm);
   const [errors, setErrors] = useState<VaccinationFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -37,7 +40,7 @@ export function VaccinationForm({ patientName, birthDate, weightKg, onSubmit, on
   useEffect(() => {
     let active = true;
     vaccinationsApi
-      .listVaccines()
+      .listVaccines(patientId)
       .then((found) => {
         if (!active) return;
         setVaccines(found);
@@ -45,7 +48,7 @@ export function VaccinationForm({ patientName, birthDate, weightKg, onSubmit, on
       })
       .catch(() => { if (active) setVaccinesState('error'); });
     return () => { active = false; };
-  }, []);
+  }, [patientId]);
 
   const update = (field: VaccinationField, value: string) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -59,7 +62,8 @@ export function VaccinationForm({ patientName, birthDate, weightKg, onSubmit, on
     const validation = validateVaccination(form, birthDate);
     if (!validation.valid) {
       setErrors(validation.errors);
-      setFormError(validation.message);
+      // Un error de un solo campo se muestra bajo ese campo, sin repetirlo como mensaje general.
+      setFormError(generalMessage(validation.errors, validation.message));
       return;
     }
     setErrors({});
@@ -70,11 +74,13 @@ export function VaccinationForm({ patientName, birthDate, weightKg, onSubmit, on
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'No se pudo registrar la vacunación';
       if (cause instanceof ApiError) {
-        const fieldErrors: VaccinationFieldErrors = {};
-        for (const field of cause.errors) if (FIELDS.has(field)) fieldErrors[field as VaccinationField] = message;
+        // Bajo el campo si el API señala uno solo; si señala varios (p. ej., un duplicado), solo como mensaje general.
+        const fieldErrors = apiFieldErrors<VaccinationField>(cause.errors, FIELDS, message);
         setErrors(fieldErrors);
+        setFormError(generalMessage(fieldErrors, message));
+      } else {
+        setFormError(message);
       }
-      setFormError(message);
       setSaving(false);
     }
   };
@@ -119,7 +125,7 @@ export function VaccinationForm({ patientName, birthDate, weightKg, onSubmit, on
 
         <FormField id="vaccination-dose" label="Dosis" required error={errors.dose}>
           <input id="vaccination-dose" value={form.dose} placeholder="Ej. 1 ml" disabled={saving}
-            aria-invalid={Boolean(errors.dose)} onChange={(event) => update('dose', event.target.value)} />
+            aria-invalid={Boolean(errors.dose)} onChange={(event) => { if (isDoseDraft(event.target.value)) update('dose', event.target.value); }} />
         </FormField>
 
         <FormField id="vaccination-next-dose" label="Próxima vacuna" optional error={errors.nextDoseDate}>

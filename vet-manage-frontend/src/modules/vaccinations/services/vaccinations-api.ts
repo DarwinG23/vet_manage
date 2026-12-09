@@ -3,8 +3,10 @@ import type { RegisterVaccinationDraft, UpdateVaccinationDraft, Vaccination, Vac
 
 export const vaccinationsApi = {
   // TEMPORAL: lista fija del API hasta que el Módulo 3 exponga sus productos.
-  listVaccines() {
-    return getJson<VaccineOption[]>('/vaccinations/vaccines');
+  // Con el paciente, solo las vacunas de su especie (DEF-S3-47).
+  listVaccines(patientId?: string) {
+    const query = patientId ? `?patientId=${encodeURIComponent(patientId)}` : '';
+    return getJson<VaccineOption[]>(`/vaccinations/vaccines${query}`);
   },
   listByPatient(patientId: string) {
     return getJson<Vaccination[]>(`/pets/${patientId}/vaccinations`);

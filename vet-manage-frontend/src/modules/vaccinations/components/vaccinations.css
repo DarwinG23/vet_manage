@@ -9,6 +9,7 @@
 .vaccination-icon-btn:hover, .vaccination-icon-btn:focus-visible { outline: none; transform: translateY(-1px); box-shadow: 0 4px 10px rgba(15, 23, 42, .08); }
 .vaccination-icon-btn--edit { color: #2f5fd0; background: #f1f5ff; border-color: #c9d7fb; }
 .vaccination-icon-btn--edit:hover, .vaccination-icon-btn--edit:focus-visible { color: #224bb0; background: #e3ebff; border-color: #a9c0f7; }
+.vaccination-icon-btn:disabled, .vaccination-icon-btn--edit:disabled { color: #94a3b8; background: #f1f5f9; border-color: #e2e8f0; opacity: 0.65; cursor: not-allowed; pointer-events: none; transform: none; box-shadow: none; }
 
 .vaccination-form { margin-bottom: 16px; padding: 16px; border: 1px solid #dfe6ec; border-radius: 12px; background: #fafcff; }
 .vaccination-form__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }

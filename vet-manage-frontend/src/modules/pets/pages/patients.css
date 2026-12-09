@@ -86,6 +86,45 @@
 .patients-action-button { min-height: 34px; padding: 6px 10px; font-size: 12px; }
 .patients-action-button:disabled { opacity: .55; cursor: not-allowed; }
 
+.patients-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid #dce3ea;
+  background: #ffffff;
+  color: #4b5a69;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+.patients-icon-btn:hover, .patients-icon-btn:focus-visible { outline: none; transform: translateY(-1px); box-shadow: 0 4px 10px rgba(15,23,42,.08); }
+.patients-icon-btn:disabled { opacity: .6; cursor: not-allowed; pointer-events: none; }
+.patients-icon-btn--edit { color: #2f5fd0; background: #f1f5ff; border-color: #c9d7fb; }
+.patients-icon-btn--edit:hover, .patients-icon-btn--edit:focus-visible { color: #224bb0; background: #e3ebff; border-color: #a9c0f7; }
+.patients-icon-btn--inactivate { color: #b91c1c; background: #fff5f5; border-color: #fecaca; }
+.patients-icon-btn--inactivate:hover, .patients-icon-btn--inactivate:focus-visible { color: #991b1b; background: #fee2e2; border-color: #fca5a5; }
+.patients-icon-btn--deactivate { color: #b91c1c; background: #fff5f5; border-color: #fecaca; }
+.patients-icon-btn--deactivate:hover, .patients-icon-btn--deactivate:focus-visible { color: #991b1b; background: #fee2e2; border-color: #fca5a5; }
+
+.patient-detail__section-actions { margin-top: 20px; padding-top: 16px; border-top: 1px solid #e5ebf0; }
+.patient-detail__section-label { display: block; margin-bottom: 10px; color: #99a4b0; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.patient-detail__action-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.patient-action-btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 10px; border: 1px solid; font-size: 12px; font-weight: 600; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease; }
+.patient-action-btn:hover { transform: translateY(-1px); }
+.patient-action-btn:disabled { opacity: .55; cursor: not-allowed; transform: none; }
+.patient-action-btn--edit { color: #2f5fd0; background: #f1f5ff; border-color: #c9d7fb; }
+.patient-action-btn--edit:hover { background: #e3ebff; border-color: #a9c0f7; }
+.patient-action-btn--activate { color: #15803d; background: #f0fdf4; border-color: #bbf7d0; }
+.patient-action-btn--activate:hover { background: #dcfce7; border-color: #86efac; }
+.patient-action-btn--inactivate { color: #b91c1c; background: #fff5f5; border-color: #fecaca; }
+.patient-action-btn--inactivate:hover { background: #fee2e2; border-color: #fca5a5; }
+.patient-action-btn--deactivate { color: #7c3aed; background: #f5f3ff; border-color: #ddd6fe; }
+.patient-action-btn--deactivate:hover { background: #ede9fe; border-color: #c4b5fd; }
+
 .patient-detail__full { grid-column: 1 / -1; }
 .field__meta { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: #6b7280; }
 .field__error { color: #c95e65; }
@@ -116,3 +155,6 @@
   opacity: 0.7;
   cursor: not-allowed;
 }
+
+/* Aviso cuando el paciente no se puede activar por el estado de su cliente (DEF-S3-35, 36). */
+.patient-detail__notice { margin: 16px 0 0; color: #9a6420; background: #fff7ea; }

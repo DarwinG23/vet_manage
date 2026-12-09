@@ -284,6 +284,15 @@ Cuando el sistema muestra las acciones disponibles.
 Entonces el sistema no debe mostrar la opción «Activar», impidiendo que el cliente vuelva a estar disponible en la gestión operativa de la clínica.
 ```
 
+#### Escenario 6: Evitar activaciones concurrentes duplicadas
+
+```gherkin
+Dado que un cliente tiene estado «Inactivo».
+Cuando dos solicitudes simultáneas intentan activar al mismo cliente.
+Entonces una solicitud debe completar la activación y la otra debe responder con conflicto «409».
+Y el estado debe actualizarse y auditarse una sola vez.
+```
+
 ---
 
 ## HU-06 · Consultar clientes

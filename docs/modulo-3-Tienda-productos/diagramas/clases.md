@@ -85,6 +85,7 @@ Registra entradas, salidas y ajustes de existencias.
 | `fechaHora` | DateTime | Fecha y hora del movimiento. |
 | `usuarioId` | UUID | Referencia externa al usuario que registra el movimiento. |
 | `recepcionDetalleId` | UUID | Referencia opcional a `DetalleRecepcionOrdenCompra`; vincula las entradas con la recepción. |
+| `citaId` | UUID | Referencia externa opcional a `Cita`; vincula las salidas por uso clínico con la consulta (HU-07). |
 
 ### Promocion
 
@@ -334,6 +335,7 @@ con el modelo `User` definido en `prisma/schema/identity.prisma`.
 | `DetalleOrdenCompra` → `DetalleRecepcionOrdenCompra` | 1:N | Un producto solicitado puede recibirse en varias recepciones. |
 | `Lote` → `DetalleRecepcionOrdenCompra` | 1:N | Cada lote recibido queda vinculado a su detalle de recepción. |
 | `DetalleRecepcionOrdenCompra` → `MovimientoInventario` | 0:N | Las entradas de la recepción se conservan en movimientos. |
+| `Cita` → `MovimientoInventario` | 0:N | Una consulta puede tener varias salidas por uso clínico. |
 
 ## Consideraciones para la implementación
 

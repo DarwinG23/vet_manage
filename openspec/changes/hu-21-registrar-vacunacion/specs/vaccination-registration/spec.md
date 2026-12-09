@@ -126,3 +126,17 @@ Only users with `vaccinations:create` (Veterinarian and Veterinary Technician) S
 #### Scenario: Negative - no session
 - **WHEN** the request has no valid session
 - **THEN** the system answers `401`
+
+### Requirement: Vaccines of the patient's species (Sprint 3 defects)
+Each vaccine of the catalog SHALL indicate the species it applies to (or any species). `GET /api/v1/vaccinations/vaccines?patientId=` SHALL return only the vaccines of the patient's species, and the registration and the edition SHALL reject a vaccine of another species.
+
+#### Scenario: Negative - vaccine of another species (DEF-S3-47)
+- **WHEN** a Veterinarian registers "Triple felina" for a canine patient
+- **THEN** the system answers `400` with "La vacuna seleccionada no corresponde a la especie del paciente" and the vaccine is not offered in the list for that patient
+
+### Requirement: No identical vaccinations
+The system SHALL reject a registration or edition that leaves two vaccinations of the same patient with the same vaccine, application date and lot. The check SHALL run inside the transaction with a per-patient lock.
+
+#### Scenario: Negative - identical vaccination (DEF-S3-48)
+- **WHEN** a vaccination with the same vaccine, application date and lot already exists for the patient
+- **THEN** the system answers `409` with "Ya existe una vacunación con la misma vacuna, fecha de aplicación y lote para este paciente" and nothing is stored

@@ -118,10 +118,13 @@ export class ChangeClientStatusService {
         throw new ApiException(CLIENT_STATUS_MESSAGES.alreadyDeactivated, 409, [], 'CLIENT_ALREADY_DEACTIVATED');
       }
 
-      await tx.client.update({
-        where: { id: clientId },
+      const update = await tx.client.updateMany({
+        where: { id: clientId, status: client.status },
         data: { status: 'DEACTIVATED', deactivatedAt, deactivatedById: actorId, deactivationReason: trimmed },
       });
+      if (update.count !== 1) {
+        throw new ApiException(CLIENT_STATUS_MESSAGES.alreadyDeactivated, 409, [], 'CLIENT_ALREADY_DEACTIVATED');
+      }
 
       await this.audit.record(tx, {
         actorId,
@@ -166,10 +169,19 @@ export class ChangeClientStatusService {
         return;
       }
 
-      await tx.client.update({
-        where: { id: clientId },
+      const update = await tx.client.updateMany({
+        where: { id: clientId, status: client.status },
         data: { status: transition.target },
       });
+      if (update.count !== 1) {
+        const conflict = transition.alreadyInTarget;
+        throw new ApiException(
+          conflict?.message ?? 'El estado del cliente cambió durante la operación',
+          409,
+          [],
+          conflict?.code ?? 'CLIENT_STATUS_CONFLICT',
+        );
+      }
 
       await this.audit.record(tx, {
         actorId,

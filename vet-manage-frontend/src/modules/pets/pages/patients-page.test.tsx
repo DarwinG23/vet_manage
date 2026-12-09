@@ -36,7 +36,7 @@ const firulais = {
   reproductiveStatus: 'STERILIZED' as const,
   color: 'Café',
   status: 'ACTIVE' as const,
-  client: { identification: '0961441234', firstName: 'Ana', lastName: 'Pérez' },
+  client: { identification: '0961441234', firstName: 'Ana', lastName: 'Pérez', status: 'ACTIVE' as const },
   species: { id: 'sp-1', name: 'Canino' },
   breed: { id: 'br-1', name: 'Labrador' },
 };
@@ -180,7 +180,7 @@ describe('PatientsPage', () => {
 
     renderPage();
 
-    const inactivate = await screen.findByRole('button', { name: 'Inactivar' });
+    const inactivate = await screen.findByRole('button', { name: /Inactivar a Firulais/i });
     await userEvent.click(inactivate);
     expect(screen.getByRole('dialog', { name: /inactivar paciente/i })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
@@ -196,7 +196,7 @@ describe('PatientsPage', () => {
     renderPage();
 
     await screen.findByText('Firulais');
-    expect(screen.queryByRole('button', { name: 'Inactivar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Inactivar/i })).not.toBeInTheDocument();
   });
 
   it('navega a la página siguiente conservando el término', async () => {
@@ -268,7 +268,7 @@ describe('PatientsPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Firulais' }));
     await screen.findByRole('dialog', { name: /ficha de firulais/i });
-    await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+    await user.click(screen.getByRole('button', { name: 'Cerrar ficha' }));
 
     expect(screen.queryByRole('dialog', { name: /ficha de firulais/i })).not.toBeInTheDocument();
     expect(screen.getByRole('table', { name: /pacientes/i })).toBeInTheDocument();

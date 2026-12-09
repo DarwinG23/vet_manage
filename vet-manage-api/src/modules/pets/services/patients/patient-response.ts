@@ -24,6 +24,7 @@ export function toPatientItem(patient: PatientSearchRecord): PatientSearchItem {
       firstName: patient.client.person.firstName,
       lastName: patient.client.person.lastName,
       identification: patient.client.person.identification,
+      status: patient.client.status,
     },
     species: { id: patient.species.id, name: patient.species.name },
     breed: { id: patient.breed.id, name: patient.breed.name },

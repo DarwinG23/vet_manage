@@ -13,6 +13,7 @@ const activePatient = {
   status: 'ACTIVE',
   birthDate: new Date(Date.UTC(2024, 4, 10)), // 10-05-2024
   weightKg: 12.5,
+  speciesName: 'Canino',
 };
 
 const valid = {
@@ -26,6 +27,8 @@ function build(patient: Record<string, unknown> | null = activePatient) {
   const tx = { tag: 'tx' };
   const prisma = { $transaction: vi.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx)) };
   const vaccinations = {
+    lockPatient: vi.fn(async () => undefined),
+    existsDuplicate: vi.fn(async () => false),
     create: vi.fn(async (data: Record<string, unknown>) => ({
       id: 'v-1',
       ...data,
@@ -255,5 +258,47 @@ describe('RegisterVaccinationService (HU-21)', () => {
 
     if (accepted) await expect(outcome).resolves.toBeDefined();
     else expect((await rejection(outcome)).statusCode).toBe(400);
+  });
+
+  // DEF-S3-47: la vacuna debe corresponder a la especie del paciente.
+  it('rechaza una vacuna de otra especie (Triple felina a un canino) sin guardar', async () => {
+    const ctx = build();
+
+    const error = await rejection(ctx.service.register(PATIENT_ID, { ...valid, vaccineId: 'static-triple-felina' }, 'u-vet'));
+
+    expect(error).toMatchObject({ statusCode: 400, message: 'La vacuna seleccionada no corresponde a la especie del paciente', errors: ['vaccineId'] });
+    expect(ctx.vaccinations.create).not.toHaveBeenCalled();
+  });
+
+  it('acepta una vacuna para cualquier especie (Rabia) y una de su especie para un felino', async () => {
+    await expect(build().service.register(PATIENT_ID, { ...valid, vaccineId: 'static-rabia' }, 'u-vet')).resolves.toBeDefined();
+    await expect(build({ ...activePatient, speciesName: 'Felino' }).service.register(PATIENT_ID, { ...valid, vaccineId: 'static-triple-felina' }, 'u-vet')).resolves.toBeDefined();
+  });
+
+  // DEF-S3-48: vacunación idéntica.
+  it('rechaza con 409 una vacunación idéntica (misma vacuna, fecha y lote) sin guardar ni auditar', async () => {
+    const ctx = build();
+    ctx.vaccinations.existsDuplicate.mockResolvedValueOnce(true);
+
+    const error = await rejection(ctx.service.register(PATIENT_ID, valid, 'u-vet'));
+
+    expect(error).toMatchObject({ statusCode: 409, message: 'Ya existe una vacunación con la misma vacuna, fecha de aplicación y lote para este paciente', code: 'VACCINATION_DUPLICATE' });
+    expect(ctx.vaccinations.create).not.toHaveBeenCalled();
+    expect(ctx.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('bloquea al paciente y busca el duplicado dentro de la transacción, antes de guardar', async () => {
+    const ctx = build();
+
+    await ctx.service.register(PATIENT_ID, valid, 'u-vet');
+
+    expect(ctx.vaccinations.lockPatient).toHaveBeenCalledWith(PATIENT_ID, ctx.tx);
+    expect(ctx.vaccinations.existsDuplicate).toHaveBeenCalledWith(
+      { patientId: PATIENT_ID, vaccineId: 'static-rabia', applicationDate: new Date(Date.UTC(2026, 4, 15)), lot: 'A123' },
+      ctx.tx,
+    );
+    const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder[0];
+    expect(order(ctx.vaccinations.lockPatient)).toBeLessThan(order(ctx.vaccinations.existsDuplicate));
+    expect(order(ctx.vaccinations.existsDuplicate)).toBeLessThan(order(ctx.vaccinations.create));
   });
 });

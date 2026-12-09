@@ -19,7 +19,7 @@ function build() {
   const controller = new VaccinationsController(
     register as never,
     listPatient as never,
-    new ListVaccinesService(new StaticVaccineCatalog()),
+    new ListVaccinesService(new StaticVaccineCatalog(), { findById: vi.fn(async () => ({ speciesName: 'Felino' })) } as never),
     update as never,
     changes as never,
   );

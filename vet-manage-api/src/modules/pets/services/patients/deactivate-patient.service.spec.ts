@@ -6,6 +6,7 @@ const ACTOR_ID = '22222222-2222-4222-8222-222222222222';
 
 describe('DeactivatePatientService', () => {
   const tx = {
+    $queryRaw: vi.fn(),
     patient: { findUnique: vi.fn(), update: vi.fn() },
     cita: { count: vi.fn() },
     user: { findUnique: vi.fn() },
@@ -89,6 +90,26 @@ describe('DeactivatePatientService', () => {
     await expect(service.execute(PATIENT_ID, 'Motivo', ACTOR_ID)).rejects.toMatchObject({
       statusCode: 409,
       message: PATIENT_DEACTIVATION_MESSAGES.hasFutureAppointments,
+    });
+    expect(tx.patient.update).not.toHaveBeenCalled();
+  });
+
+  it('blocks when an in-progress appointment exists', async () => {
+    tx.patient.findUnique.mockResolvedValue({ id: PATIENT_ID, name: 'Luna', code: 'PAC-000001', status: 'ACTIVE' });
+    tx.cita.count.mockResolvedValue(1);
+
+    await expect(service.execute(PATIENT_ID, 'Motivo', ACTOR_ID)).rejects.toMatchObject({
+      statusCode: 409,
+      message: PATIENT_DEACTIVATION_MESSAGES.hasFutureAppointments,
+    });
+    expect(tx.cita.count).toHaveBeenCalledWith({
+      where: {
+        pacienteId: PATIENT_ID,
+        OR: [
+          { estado: { in: ['PROGRAMADA', 'CONFIRMADA'] }, fechaHora: { gte: expect.any(Date) } },
+          { estado: 'EN_CURSO' },
+        ],
+      },
     });
     expect(tx.patient.update).not.toHaveBeenCalled();
   });

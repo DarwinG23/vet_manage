@@ -15,14 +15,12 @@ describe('ProcedureTypesRepository', () => {
     repository = new ProcedureTypesRepository(prisma as never);
   });
 
-  it('searches names without case sensitivity after trimming', async () => {
-    findFirst.mockResolvedValue(null);
+  it('searches names without case or diacritic sensitivity after trimming', async () => {
+    const existing = { id: 'pt-1', name: 'Cirugía', description: null, isActive: true };
+    findMany.mockResolvedValue([existing]);
 
-    await repository.findByName(' Eutanasia ');
-
-    expect(findFirst).toHaveBeenCalledWith({
-      where: { name: { equals: 'Eutanasia', mode: 'insensitive' } },
-    });
+    await expect(repository.findByName(' cirugia ')).resolves.toEqual(existing);
+    expect(findMany).toHaveBeenCalledTimes(1);
   });
 
   it('persists new types as active and stores blank descriptions as null', async () => {

@@ -11,9 +11,11 @@ export const VACCINATION_MESSAGES = {
   beforeBirth: 'La fecha de aplicación no puede ser anterior a la fecha de nacimiento del paciente',
   invalidNextDoseDate: 'Fecha de la próxima vacuna inválida',
   nextDoseNotAfter: 'La fecha de la próxima vacuna debe ser posterior a la fecha de aplicación',
+  invalidDates: 'Las fechas ingresadas no son válidas',
   invalidDose: 'La dosis debe ser una cantidad mayor a cero con su unidad (ml, mg, tableta o dosis)',
   invalidLot: 'El lote solo admite letras, números y guiones, hasta 20 caracteres',
   observationsTooLong: 'Las observaciones no pueden superar 500 caracteres',
+  voided: 'No es posible editar una vacunación anulada',
 } as const;
 
 // Aviso para QA mientras la selección de vacuna use la lista fija (decisión del PO, 02/12/2026).
@@ -93,22 +95,28 @@ export function maskDate(value: string): string {
 const fail = (field: VaccinationField, message: string): Validation =>
   ({ valid: false, value: null, errors: { [field]: message }, message });
 
-export function validateVaccination(input: VaccinationFormInput, birthDate: string, today: Date = new Date()): Validation {
+export function validateVaccination(
+  input: VaccinationFormInput,
+  birthDate: string,
+  today: Date = new Date(),
+  options: { context?: 'create' | 'edit' } = {},
+): Validation {
+  const isEdit = options.context === 'edit';
   const required: VaccinationField[] = ['applicationDate', 'vaccineId', 'lot', 'dose'];
   const errors: VaccinationFieldErrors = {};
   for (const field of required) if (!input[field].trim()) errors[field] = 'Campo obligatorio';
   if (Object.keys(errors).length > 0) return { valid: false, value: null, errors, message: VACCINATION_MESSAGES.missing };
 
   const application = dayNumber(input.applicationDate);
-  if (application === null) return fail('applicationDate', VACCINATION_MESSAGES.invalidApplicationDate);
-  if (application > todayNumber(today)) return fail('applicationDate', VACCINATION_MESSAGES.futureApplicationDate);
+  if (application === null) return fail('applicationDate', isEdit ? VACCINATION_MESSAGES.invalidDates : VACCINATION_MESSAGES.invalidApplicationDate);
+  if (application > todayNumber(today)) return fail('applicationDate', isEdit ? VACCINATION_MESSAGES.invalidDates : VACCINATION_MESSAGES.futureApplicationDate);
   const birth = dayNumber(birthDate);
   if (birth !== null && application < birth) return fail('applicationDate', VACCINATION_MESSAGES.beforeBirth);
 
   if (input.nextDoseDate.trim()) {
     const next = dayNumber(input.nextDoseDate);
-    if (next === null) return fail('nextDoseDate', VACCINATION_MESSAGES.invalidNextDoseDate);
-    if (next <= application) return fail('nextDoseDate', VACCINATION_MESSAGES.nextDoseNotAfter);
+    if (next === null) return fail('nextDoseDate', isEdit ? VACCINATION_MESSAGES.invalidDates : VACCINATION_MESSAGES.invalidNextDoseDate);
+    if (next <= application) return fail('nextDoseDate', isEdit ? VACCINATION_MESSAGES.invalidDates : VACCINATION_MESSAGES.nextDoseNotAfter);
   }
 
   if (!isValidDose(input.dose)) return fail('dose', VACCINATION_MESSAGES.invalidDose);
@@ -157,3 +165,14 @@ export function sortVaccinations(vaccinations: Vaccination[]): Vaccination[] {
 }
 
 export const formatWeight = (weightKg: number) => `${String(weightKg).replace('.', ',')} kg`;
+
+// DEF-S3-49: mientras se escribe, «Dosis» solo admite lo que puede llegar a ser una dosis válida:
+// una cantidad (hasta 4 enteros y 2 decimales) y, después, el inicio de una unidad (ml, mg, tableta o dosis).
+const DOSE_UNITS = ['ml', 'mg', 'tableta', 'tabletas', 'dosis'];
+export function isDoseDraft(value: string): boolean {
+  const match = /^(\d{0,4})([.,]\d{0,2})?( ?)([a-zA-Z]*)$/.exec(value);
+  if (!match) return false;
+  const [, amount, decimals, space, letters] = match;
+  if (!amount && (decimals || space || letters)) return false;
+  return !letters || DOSE_UNITS.some((unit) => unit.startsWith(letters.toLowerCase()));
+}

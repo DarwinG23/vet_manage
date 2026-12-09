@@ -29,11 +29,16 @@ export class RegisterVaccinationService {
 
     const data: NewVaccination = {
       patientId: patient.id,
-      ...(await validateVaccinationFields(dto, patient.birthDate, this.catalog)),
+      ...(await validateVaccinationFields(dto, patient, this.catalog)),
       appliedById: actorId,
     };
 
     const created = await this.prisma.$transaction(async (tx) => {
+      await this.vaccinations.lockPatient(patient.id, tx);
+      const duplicateKey = { patientId: patient.id, vaccineId: data.vaccineId, applicationDate: data.applicationDate, lot: data.lot };
+      if (await this.vaccinations.existsDuplicate(duplicateKey, tx)) {
+        throw fail(VACCINATION_MESSAGES.duplicate, 409, ['vaccineId', 'applicationDate', 'lot'], 'VACCINATION_DUPLICATE');
+      }
       const vaccination = await this.vaccinations.create(data, tx);
       await this.audit.record(tx, {
         actorId,

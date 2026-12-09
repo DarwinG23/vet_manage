@@ -12,6 +12,13 @@ const procedureInclude = {
   },
 } as const;
 
+const normalizeProcedureName = (value: string) =>
+  value
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
 @Injectable()
 export class ProceduresRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -20,13 +27,12 @@ export class ProceduresRepository {
     return this.prisma.procedureType.findUnique({ where: { id } });
   }
 
-  findByNameInType(procedureTypeId: string, name: string): Promise<Procedure | null> {
-    return this.prisma.procedure.findFirst({
-      where: {
-        procedureTypeId,
-        name: { equals: name.trim(), mode: 'insensitive' },
-      },
+  async findByNameInType(procedureTypeId: string, name: string): Promise<Procedure | null> {
+    const normalizedTarget = normalizeProcedureName(name);
+    const procedures = await this.prisma.procedure.findMany({
+      where: { procedureTypeId },
     });
+    return procedures.find((p) => normalizeProcedureName(p.name) === normalizedTarget) ?? null;
   }
 
   async findActiveProducts(ids: string[]) {

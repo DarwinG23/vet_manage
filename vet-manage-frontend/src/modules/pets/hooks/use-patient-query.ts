@@ -83,6 +83,7 @@ export function usePatientQuery() {
   }, [query]);
 
   // Reemplaza una fila del resultado sin volver a consultar (por ejemplo, tras editar un paciente).
+  // Reemplaza una fila del resultado sin volver a consultar (por ejemplo, tras editar un paciente).
   const replaceItem = useCallback((patient: PatientSearchItem) => {
     setResult((current) => ({
       ...current,

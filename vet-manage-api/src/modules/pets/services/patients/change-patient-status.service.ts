@@ -11,7 +11,7 @@ export const PATIENT_STATUS_MESSAGES = {
   alreadyInactive: 'El paciente ya está inactivo',
   deactivated: 'No se puede inactivar un paciente dado de baja',
   futureAppointments:
-    'El paciente tiene citas futuras programadas o confirmadas. Cancélelas o reprográmelas antes de inactivarlo.',
+    'El paciente tiene citas programadas, confirmadas o en curso. Cancélelas o reprográmelas antes de inactivarlo.',
 } as const;
 
 const STATUS_LABELS = { ACTIVE: 'Activo', INACTIVE: 'Inactivo', DEACTIVATED: 'De baja' } as const;
@@ -31,6 +31,7 @@ export class ChangePatientStatusService {
 
   async inactivate(patientId: string, actorId: string): Promise<InactivatedPatientResult> {
     await this.prisma.$transaction(async (tx) => {
+      await this.patientRepository.lockForUpdate(patientId, tx);
       const patient = await this.patientRepository.findForStatusChange(patientId, tx);
       if (!patient) throw ApiException.notFound(PATIENT_STATUS_MESSAGES.notFound);
 

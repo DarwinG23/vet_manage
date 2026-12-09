@@ -8,6 +8,8 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -35,12 +37,14 @@ export class RegisterProcedureDto {
   @IsOptional()
   @IsString({ message: 'La descripción debe ser una cadena de texto' })
   @MaxLength(2000, { message: 'La descripción no puede exceder los 2000 caracteres' })
+  @Matches(/^[^<>]*$/, { message: 'La descripción solo puede contener texto plano' })
   description?: string;
 
   @Transform(({ value }) => (value === null || value === '' ? value : Number(value)))
   @IsNotEmpty({ message: 'El precio base es obligatorio' })
   @IsNumber({ maxDecimalPlaces: 2 }, { message: 'El precio base debe tener hasta dos decimales' })
   @Min(0, { message: 'El precio base no puede ser negativo' })
+  @Max(10000, { message: 'El precio base no puede exceder 10,000.00' })
   basePrice!: number;
 
   @IsOptional()

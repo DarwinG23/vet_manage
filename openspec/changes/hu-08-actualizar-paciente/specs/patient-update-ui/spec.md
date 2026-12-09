@@ -37,3 +37,24 @@ The edit form SHALL load the current data, show the patient code and the client 
 #### Scenario: Positive - cancel
 - **WHEN** the user presses «Cancelar»
 - **THEN** the form closes without sending a request and the record keeps the previous data
+
+### Requirement: Safer edit interactions (Sprint 3 defects)
+The patient record and the edit form SHALL NOT close when the user clicks outside them, and the weight and height fields SHALL accept only digits and one decimal separator with up to 2 decimals while typing. The button «Editar» SHALL NOT be shown when the patient's client is «De baja».
+
+#### Scenario: Click outside (DEF-S3-25)
+- **WHEN** the user clicks outside the record or outside «Editar paciente» after typing a new name
+- **THEN** the window stays open and keeps the typed name
+
+#### Scenario: Letters in weight or height (DEF-S3-26)
+- **WHEN** the user types "abc" in «Peso (kg)» or "xyz" in «Talla (cm)»
+- **THEN** the fields stay empty
+
+#### Scenario: Each error shown once (QA retest, Sprint 3)
+- **WHEN** a value breaks the rule of a single field (e.g. birth date "01-01-1900" or weight "1500,01")
+- **THEN** the message that names the error is shown only under that field, and it is not repeated as a general message
+- **AND WHEN** an error is not tied to a single field (e.g. missing required fields)
+- **THEN** each field shows «Campo obligatorio» and the general message «Por favor, complete todos los campos obligatorios» is shown once
+
+#### Scenario: Client deactivated (DEF-S3-23)
+- **WHEN** the user opens the record of a patient whose client is «De baja»
+- **THEN** «Editar» is not shown and the record shows the client status

@@ -6,6 +6,7 @@ import { AUDIT_ACTIONS, AUDIT_MODULES } from '../../audit/audit.catalog.js';
 import { AuditService } from '../../audit/services/audit.service.js';
 import { RegisterProcedureDto } from '../dtos/register-procedure.dto.js';
 import { ProceduresRepository } from '../repositories/procedures.repository.js';
+import { ProcedureAgendaPublisher } from './procedure-agenda-publisher.service.js';
 
 const isUniqueViolation = (error: unknown) =>
   typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
@@ -16,6 +17,7 @@ export class RegisterProcedureService {
     private readonly proceduresRepository: ProceduresRepository,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly procedureAgenda: ProcedureAgendaPublisher,
   ) {}
 
   async execute(dto: RegisterProcedureDto, actorId: string): Promise<Procedure> {
@@ -59,6 +61,7 @@ export class RegisterProcedureService {
           },
           tx,
         );
+        await this.procedureAgenda.publish(tx, created);
         await this.audit.record(tx, {
           actorId,
           action: AUDIT_ACTIONS.register,

@@ -20,6 +20,7 @@ export type PatientSearchItem = {
     firstName: string;
     lastName: string;
     identification: string;
+    status: PatientStatus;
   };
   species: { id: string; name: string };
   breed: { id: string; name: string };

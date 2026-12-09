@@ -34,7 +34,7 @@ function currentPatient(overrides: Record<string, unknown> = {}) {
     color: 'Café',
     status: 'ACTIVE',
     createdAt: new Date('2026-11-01T12:00:00.000Z'),
-    client: { person: { identification: '1105017030', firstName: 'Pedro', lastName: 'Castillo' } },
+    client: { status: 'ACTIVE', person: { identification: '1105017030', firstName: 'Pedro', lastName: 'Castillo' } },
     speciesId: DOG,
     breedId: MESTIZO_DOG,
     species: { id: DOG, name: 'Canino', isActive: true },
@@ -47,6 +47,7 @@ function build(current: ReturnType<typeof currentPatient> | null = currentPatien
   const tx = { tag: 'tx' };
   const prisma = { $transaction: vi.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx)) };
   const patients = {
+    lockForUpdate: vi.fn(async () => undefined),
     findForUpdate: vi.fn(async () => current),
     update: vi.fn(async (_id: string, data: Record<string, unknown>) => {
       const sp = data.speciesId ? species[data.speciesId as string] : current!.species;
@@ -174,14 +175,18 @@ describe('UpdatePatientService (HU-08)', () => {
     },
   );
 
-  it.each([['inexistente', '31-02-2024'], ['futura', '03-12-2026'], ['con formato incorrecto', '2024/01/10']])(
-    'rechaza una fecha de nacimiento %s',
-    async (_, birthDate) => {
+  it.each([
+    ['inexistente', '31-02-2024', 'Fecha de nacimiento inválida'],
+    ['futura', '03-12-2026', 'La fecha de nacimiento no puede ser posterior a la fecha actual'],
+    ['con formato incorrecto', '2024/01/10', 'Fecha de nacimiento inválida'],
+  ])(
+    'rechaza una fecha de nacimiento %s con un mensaje según el error',
+    async (_, birthDate, message) => {
       const ctx = build();
 
       const error = await rejection(ctx.service.execute(PATIENT_ID, { birthDate }, 'u-vet'));
 
-      expect(error).toMatchObject({ statusCode: 400, message: 'Fecha de nacimiento inválida', errors: ['birthDate'] });
+      expect(error).toMatchObject({ statusCode: 400, message, errors: ['birthDate'] });
       expect(ctx.patients.update).not.toHaveBeenCalled();
     },
   );
@@ -266,20 +271,64 @@ describe('UpdatePatientService (HU-08)', () => {
   });
 
   // Valor límite
-  it('acepta peso 0,01 y talla 9999,99', async () => {
+  // DEF-S3-22: límites realistas de peso (1500 kg) y talla (300 cm).
+  it('acepta peso 0,01 y 1500 kg y talla 300 cm', async () => {
     const ctx = build();
 
-    await ctx.service.execute(PATIENT_ID, { weightKg: 0.01, heightCm: 9999.99 }, 'u-vet');
+    await ctx.service.execute(PATIENT_ID, { weightKg: 0.01 }, 'u-vet');
+    await ctx.service.execute(PATIENT_ID, { weightKg: 1500, heightCm: 300 }, 'u-vet');
 
-    expect(ctx.patients.update).toHaveBeenCalledWith(PATIENT_ID, { weightKg: 0.01, heightCm: 9999.99 }, ctx.tx);
+    expect(ctx.patients.update).toHaveBeenNthCalledWith(1, PATIENT_ID, { weightKg: 0.01 }, ctx.tx);
+    expect(ctx.patients.update).toHaveBeenNthCalledWith(2, PATIENT_ID, { weightKg: 1500, heightCm: 300 }, ctx.tx);
   });
 
-  it('rechaza un peso de 10000', async () => {
+  it.each([
+    ['peso de 1500,01 kg', { weightKg: 1500.01 }, PATIENT_MESSAGES.weightTooLarge, 'weightKg'],
+    ['talla de 300,01 cm', { heightCm: 300.01 }, PATIENT_MESSAGES.heightTooLarge, 'heightCm'],
+    ['talla de 9999,99 cm', { heightCm: 9999.99 }, PATIENT_MESSAGES.heightTooLarge, 'heightCm'],
+  ])('rechaza un %s sin guardar', async (_, input, message, field) => {
     const ctx = build();
 
-    const error = await rejection(ctx.service.execute(PATIENT_ID, { weightKg: 10000 }, 'u-vet'));
+    const error = await rejection(ctx.service.execute(PATIENT_ID, input, 'u-vet'));
 
-    expect(error).toMatchObject({ message: PATIENT_MESSAGES.measureTooLarge, errors: ['weightKg'] });
+    expect(error).toMatchObject({ statusCode: 400, message, errors: [field] });
+    expect(ctx.patients.update).not.toHaveBeenCalled();
+  });
+
+  // DEF-S3-27: nombre y color sin símbolos.
+  it.each([
+    ['nombre con @@', { name: 'Luna@@' }, PATIENT_MESSAGES.invalidNameCharacters],
+    ['nombre que empieza con punto', { name: '.Luna' }, PATIENT_MESSAGES.invalidNameCharacters],
+    ['color con @@', { color: 'Blanco@@' }, PATIENT_MESSAGES.invalidColorCharacters],
+    ['color con números', { color: 'Blanco 2' }, PATIENT_MESSAGES.invalidColorCharacters],
+  ])('rechaza un %s', async (_, input, message) => {
+    const ctx = build();
+
+    expect((await rejection(ctx.service.execute(PATIENT_ID, input, 'u-vet'))).message).toBe(message);
+    expect(ctx.patients.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Firulais Jr.'], ["O'Malley"], ['Ñata-2'], ['Luna'],
+  ])('acepta el nombre «%s»', async (name) => {
+    await expect(build().service.execute(PATIENT_ID, { name }, 'u-vet')).resolves.toBeDefined();
+  });
+
+  it.each([['Café con blanco'], ['Negro/blanco'], ['Atigrado, gris']])('acepta el color «%s»', async (color) => {
+    await expect(build().service.execute(PATIENT_ID, { color }, 'u-vet')).resolves.toBeDefined();
+  });
+
+  // DEF-S3-24: edad máxima de 50 años (hoy es 02-12-2026 en la clínica).
+  it.each([
+    ['exactamente 50 años', '02-12-1976', true],
+    ['50 años y un día', '01-12-1976', false, 'La fecha de nacimiento supera la edad máxima permitida de 50 años'],
+    ['01-01-1900', '01-01-1900', false,
+      'La fecha de nacimiento supera la edad máxima permitida de 50 años (el paciente tendría 126 años)'],
+  ])('fecha de nacimiento de %s: aceptada=%s', async (_, birthDate, accepted, message?: string) => {
+    const outcome = build().service.execute(PATIENT_ID, { birthDate }, 'u-vet');
+
+    if (accepted) await expect(outcome).resolves.toBeDefined();
+    else expect(await rejection(outcome)).toMatchObject({ message, errors: ['birthDate'] });
   });
 
   it.each([
@@ -296,5 +345,41 @@ describe('UpdatePatientService (HU-08)', () => {
 
     if (accepted) await expect(outcome).resolves.toBeDefined();
     else expect((await rejection(outcome)).statusCode).toBe(400);
+  });
+
+  // DEF-S3-23: un paciente de un cliente dado de baja no se edita.
+  it('responde 409 si el cliente del paciente está dado de baja, sin escribir ni auditar', async () => {
+    const ctx = build(currentPatient({ client: { status: 'DEACTIVATED', person: { identification: '1105018145', firstName: 'Hugo', lastName: 'Vivanco' } } }));
+
+    const error = await rejection(ctx.service.execute(PATIENT_ID, { name: 'Sombra' }, 'u-vet'));
+
+    expect(error).toMatchObject({ statusCode: 409, message: 'No se puede editar un paciente cuyo cliente está dado de baja', code: 'PATIENT_CLIENT_DEACTIVATED' });
+    expect(ctx.patients.update).not.toHaveBeenCalled();
+    expect(ctx.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('permite editar un paciente de un cliente inactivo', async () => {
+    const ctx = build(currentPatient({ client: { status: 'INACTIVE', person: { identification: '1105017774', firstName: 'Rosa', lastName: 'Jaramillo' } } }));
+
+    await expect(ctx.service.execute(PATIENT_ID, { weightKg: 11 }, 'u-recep')).resolves.toMatchObject({ patient: { client: { status: 'INACTIVE' } } });
+  });
+
+  // DEF-S3-29: la fila se bloquea antes de leerla; la segunda petición simultánea ve el cambio y no audita.
+  it('bloquea la fila del paciente antes de leerla, dentro de la transacción', async () => {
+    const ctx = build();
+
+    await ctx.service.execute(PATIENT_ID, { weightKg: 13 }, 'u-vet');
+
+    expect(ctx.patients.lockForUpdate).toHaveBeenCalledWith(PATIENT_ID, ctx.tx);
+    expect(ctx.patients.lockForUpdate.mock.invocationCallOrder[0]).toBeLessThan(ctx.patients.findForUpdate.mock.invocationCallOrder[0]);
+  });
+
+  it('una segunda actualización idéntica, ya aplicada, no escribe ni audita', async () => {
+    const ctx = build(currentPatient({ weightKg: 13 }));
+
+    await ctx.service.execute(PATIENT_ID, { weightKg: 13 }, 'u-vet');
+
+    expect(ctx.patients.update).not.toHaveBeenCalled();
+    expect(ctx.audit.record).not.toHaveBeenCalled();
   });
 });

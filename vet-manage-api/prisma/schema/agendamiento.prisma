@@ -117,16 +117,19 @@ model Sala {
 }
 
 // Servicio que se agenda (consulta general, procedimientos...).
-// La relación opcional con Procedimiento (Módulo 1) se agrega cuando exista.
+// Un procedimiento del catálogo clínico se publica como servicio de agenda
+// mediante `procedureId`; su estado sigue al estado del procedimiento.
 model Servicio {
   id                String   @id @default(uuid()) @db.Uuid
   nombre            String   @unique @db.VarChar(150)
   // Duración máxima en minutos; múltiplo de 30.
   duracionMaximaMin Int      @map("duracion_maxima_min")
   estado            Boolean  @default(true)
+  procedureId       String?  @unique @map("procedure_id") @db.Uuid
   creadoEn          DateTime @default(now()) @map("creado_en")
   actualizadoEn     DateTime @updatedAt @map("actualizado_en")
 
+  procedure         Procedure? @relation(fields: [procedureId], references: [id], onDelete: SetNull)
   tarifas           Tarifa[]
   citas             Cita[]
   solicitudesEspera SolicitudEspera[]
@@ -281,6 +284,8 @@ model Cita {
   pagos          Pago[]
   ordenReembolso OrdenReembolso?
   ofertaTurno    OfertaTurno?
+  // HU-07 (Tienda): productos utilizados durante la consulta.
+  inventoryMovements InventoryMovement[]
 
   @@index([veterinarioId, fechaHora])
   @@index([salaId, fechaHora])

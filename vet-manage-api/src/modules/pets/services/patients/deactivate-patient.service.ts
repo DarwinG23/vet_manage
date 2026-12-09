@@ -10,7 +10,7 @@ export const PATIENT_DEACTIVATION_MESSAGES = {
   reasonRequired: 'Ingrese el motivo de la baja',
   reasonTooLong: 'El motivo no puede superar 500 caracteres',
   alreadyDeactivated: 'El paciente ya se encuentra dado de baja',
-  hasFutureAppointments: 'El paciente tiene citas futuras pendientes. Cancele o reprograme las citas antes de darlo de baja.',
+  hasFutureAppointments: 'El paciente tiene citas programadas, confirmadas o en curso. Cancele o reprograme las citas antes de darlo de baja.',
   deactivatedOk: 'Paciente dado de baja exitosamente',
 } as const;
 
@@ -50,6 +50,7 @@ export class DeactivatePatientService {
     const now = localNow();
 
     const result = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM patients WHERE id = ${patientId}::uuid FOR UPDATE`;
       const patient = await tx.patient.findUnique({
         where: { id: patientId },
         select: { id: true, name: true, code: true, status: true },
@@ -63,8 +64,10 @@ export class DeactivatePatientService {
       const futureAppointments = await tx.cita.count({
         where: {
           pacienteId: patientId,
-          estado: { in: ['PROGRAMADA', 'CONFIRMADA'] },
-          fechaHora: { gte: now },
+          OR: [
+            { estado: { in: ['PROGRAMADA', 'CONFIRMADA'] }, fechaHora: { gte: now } },
+            { estado: 'EN_CURSO' },
+          ],
         },
       });
       if (futureAppointments > 0) {

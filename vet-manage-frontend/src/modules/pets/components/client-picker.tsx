@@ -70,6 +70,8 @@ export function ClientPicker({ value, onChange, search, error, disabled = false 
             Cambiar
           </button>
         </div>
+        {/* Un rechazo del API sobre el cliente elegido (p. ej., ya no está disponible) se muestra aquí. */}
+        {error && <small className="field-error">{error}</small>}
       </div>
     );
   }

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { apiFieldErrors, generalMessage } from '../../../common/validation/form-errors';
 import { ApiError } from '../../../infrastructure/api/http-client';
 import {
   emptyVaccinationForm,
@@ -13,6 +14,7 @@ import {
   type VaccinationField,
   type VaccinationFieldErrors,
   type VaccinationFormInput,
+  isDoseDraft,
 } from '../schemas/vaccination';
 import { vaccinationsApi } from '../services/vaccinations-api';
 import type { UpdateVaccinationDraft, Vaccination, VaccineOption } from '../types';
@@ -21,6 +23,7 @@ import { FormField } from './vaccination-form';
 const FIELDS = new Set<string>(Object.keys(emptyVaccinationForm));
 
 type Props = {
+  patientId: string;
   patientName: string;
   birthDate: string;
   weightKg: number;
@@ -34,7 +37,7 @@ const sameInput = (a: VaccinationFormInput, b: VaccinationFormInput) =>
   (Object.keys(a) as VaccinationField[]).every((field) => a[field].trim() === b[field].trim());
 
 // Edición de una vacunación (HU-22). El responsable y la fecha de registro son de solo lectura.
-export function VaccinationEditForm({ patientName, birthDate, weightKg, vaccination, onSubmit, onCancel }: Props) {
+export function VaccinationEditForm({ patientId, patientName, birthDate, weightKg, vaccination, onSubmit, onCancel }: Props) {
   const [form, setForm] = useState<VaccinationFormInput>(() => vaccinationToForm(vaccination, []));
   const [initial, setInitial] = useState<VaccinationFormInput>(() => vaccinationToForm(vaccination, []));
   const [errors, setErrors] = useState<VaccinationFieldErrors>({});
@@ -46,7 +49,7 @@ export function VaccinationEditForm({ patientName, birthDate, weightKg, vaccinat
   useEffect(() => {
     let active = true;
     vaccinationsApi
-      .listVaccines()
+      .listVaccines(patientId)
       .then((found) => {
         if (!active) return;
         setVaccines(found);
@@ -57,7 +60,7 @@ export function VaccinationEditForm({ patientName, birthDate, weightKg, vaccinat
       })
       .catch(() => { if (active) setVaccinesState('error'); });
     return () => { active = false; };
-  }, [vaccination]);
+  }, [patientId, vaccination]);
 
   const update = (field: VaccinationField, value: string) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -73,10 +76,11 @@ export function VaccinationEditForm({ patientName, birthDate, weightKg, vaccinat
       setFormError(VACCINATION_MESSAGES.noChanges);
       return;
     }
-    const validation = validateVaccination(form, birthDate);
+    const validation = validateVaccination(form, birthDate, new Date(), { context: 'edit' });
     if (!validation.valid) {
       setErrors(validation.errors);
-      setFormError(validation.message);
+      // Un error de un solo campo se muestra bajo ese campo, sin repetirlo como mensaje general.
+      setFormError(generalMessage(validation.errors, validation.message));
       return;
     }
     setErrors({});
@@ -88,11 +92,13 @@ export function VaccinationEditForm({ patientName, birthDate, weightKg, vaccinat
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'No se pudo actualizar la vacunación';
       if (cause instanceof ApiError) {
-        const fieldErrors: VaccinationFieldErrors = {};
-        for (const field of cause.errors) if (FIELDS.has(field)) fieldErrors[field as VaccinationField] = message;
+        // Bajo el campo si el API señala uno solo; si señala varios (p. ej., un duplicado), solo como mensaje general.
+        const fieldErrors = apiFieldErrors<VaccinationField>(cause.errors, FIELDS, message);
         setErrors(fieldErrors);
+        setFormError(generalMessage(fieldErrors, message));
+      } else {
+        setFormError(message);
       }
-      setFormError(message);
     } finally {
       setSaving(false);
     }
@@ -143,7 +149,7 @@ export function VaccinationEditForm({ patientName, birthDate, weightKg, vaccinat
 
         <FormField id="vaccination-edit-dose" label="Dosis" required error={errors.dose}>
           <input id="vaccination-edit-dose" value={form.dose} placeholder="Ej. 1 ml" disabled={saving}
-            aria-invalid={Boolean(errors.dose)} onChange={(event) => update('dose', event.target.value)} />
+            aria-invalid={Boolean(errors.dose)} onChange={(event) => { if (isDoseDraft(event.target.value)) update('dose', event.target.value); }} />
         </FormField>
 
         <FormField id="vaccination-edit-next-dose" label="Próxima vacuna" optional error={errors.nextDoseDate}>

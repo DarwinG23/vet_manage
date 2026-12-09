@@ -41,7 +41,13 @@ export class ChangeSpeciesStatusService {
           : new ApiException(SPECIES_STATUS_MESSAGES.alreadyInactive, 409, [], 'SPECIES_ALREADY_INACTIVE');
       }
 
-      const updated = await this.speciesRepository.updateStatus(id, isActive, tx);
+      const updated = await this.speciesRepository.updateStatusIfCurrent(id, existing.isActive, isActive, tx);
+      if (!updated) {
+        throw isActive
+          ? new ApiException(SPECIES_STATUS_MESSAGES.alreadyActive, 409, [], 'SPECIES_ALREADY_ACTIVE')
+          : new ApiException(SPECIES_STATUS_MESSAGES.alreadyInactive, 409, [], 'SPECIES_ALREADY_INACTIVE');
+      }
+
       await this.audit.record(tx, {
         actorId,
         action: isActive ? AUDIT_ACTIONS.activate : AUDIT_ACTIONS.inactivate,

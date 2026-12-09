@@ -34,6 +34,9 @@ function ProcedureForm({
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [priceError, setPriceError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [typeError, setTypeError] = useState<string | null>(null);
 
   useEffect(() => {
     const query = search.trim();
@@ -71,18 +74,25 @@ function ProcedureForm({
     event.preventDefault();
     const normalizedName = name.trim();
     const numericPrice = Number(price);
-    if (!procedureTypeId) {
-      setError('Selecciona un tipo de procedimiento');
-      return;
-    }
-    if (!normalizedName) {
-      setError('El nombre es obligatorio');
-      return;
-    }
+
+    // Validar todos los campos a la vez
+    const newTypeError = !procedureTypeId ? 'Selecciona un tipo de procedimiento' : null;
+    const newNameError = !normalizedName ? 'El nombre es obligatorio' : null;
+    let newPriceError: string | null = null;
     if (!price.trim() || !Number.isFinite(numericPrice) || numericPrice < 0 || !/^\d+(\.\d{1,2})?$/.test(price.trim())) {
-      setError('Ingresa un precio válido, no negativo y con hasta dos decimales');
+      newPriceError = 'Ingresa un precio válido (máximo 10,000.00)';
+    } else if (numericPrice > 10000) {
+      newPriceError = 'El precio base no puede exceder 10,000.00';
+    }
+
+    setTypeError(newTypeError);
+    setNameError(newNameError);
+    setPriceError(newPriceError);
+
+    if (newTypeError || newNameError || newPriceError) {
       return;
     }
+
     if (supplies.some((supply) => !Number.isInteger(supply.quantity) || supply.quantity < 1)) {
       setError('La cantidad de cada insumo debe ser un número entero mayor que cero');
       return;
@@ -108,18 +118,54 @@ function ProcedureForm({
     <form onSubmit={submit}>
       <label className="field" htmlFor="procedure-type">
         <span>Tipo de procedimiento <b>*</b></span>
-        <select id="procedure-type" value={procedureTypeId} onChange={(event) => setProcedureTypeId(event.target.value)} disabled={isLoading}>
+        <select
+          id="procedure-type"
+          value={procedureTypeId}
+          onChange={(event) => { setProcedureTypeId(event.target.value); if (typeError) setTypeError(null); setError(null); }}
+          disabled={isLoading}
+          aria-invalid={Boolean(typeError)}
+        >
           <option value="">Selecciona un tipo</option>
           {types.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
         </select>
+        {typeError && <small className="field-error" role="alert">{typeError}</small>}
       </label>
       <label className="field" htmlFor="procedure-name">
         <span>Nombre <b>*</b></span>
-        <input id="procedure-name" value={name} maxLength={150} onChange={(event) => setName(event.target.value)} disabled={isLoading} placeholder="Ej. Castración Felina" />
+        <input
+          id="procedure-name"
+          value={name}
+          maxLength={150}
+          onChange={(event) => { setName(event.target.value); if (nameError) setNameError(null); setError(null); }}
+          disabled={isLoading}
+          placeholder="Ej. Castración Felina"
+          aria-invalid={Boolean(nameError)}
+        />
+        {nameError && <small className="field-error" role="alert">{nameError}</small>}
       </label>
       <label className="field" htmlFor="procedure-price">
         <span>Precio base <b>*</b></span>
-        <input id="procedure-price" type="text" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} disabled={isLoading} placeholder="0.00" />
+        <input
+          id="procedure-price"
+          type="text"
+          inputMode="decimal"
+          value={price}
+          onChange={(event) => {
+            const next = event.target.value.replace(',', '.');
+            if (next === '' || (/^\d{0,5}(\.\d{0,2})?$/.test(next) && Number(next) <= 10000)) {
+              setPrice(next);
+              if (priceError) setPriceError(null);
+              setError(null);
+            }
+          }}
+          disabled={isLoading}
+          placeholder="0.00"
+          aria-invalid={Boolean(priceError)}
+          aria-describedby={priceError ? 'price-error' : undefined}
+        />
+        {priceError && (
+          <small id="price-error" className="field-error" role="alert">{priceError}</small>
+        )}
       </label>
       <label className="field" htmlFor="procedure-description">
         <span>Descripción <small>Opcional</small></span>
@@ -211,7 +257,7 @@ export function ProceduresPage() {
   const [typeError, setTypeError] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const { showToast } = useToast();
+  const { showToast, confirm } = useToast();
   const { hasPermission } = useAuth();
   const canCreate = hasPermission('procedures:create');
   const canDeactivate = hasPermission('procedures:deactivate');
@@ -250,7 +296,9 @@ export function ProceduresPage() {
     setSubmitting(true);
     try {
       const created = await proceduresApi.register(draft);
-      setItems((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name, 'es')));
+      if (created) {
+        setItems((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name, 'es')));
+      }
       setFormOpen(false);
       showToast('Procedimiento registrado exitosamente', 'success');
     } catch (cause) {
@@ -262,14 +310,23 @@ export function ProceduresPage() {
   };
 
   const handleToggleStatus = async (procedure: ClinicalProcedure) => {
+    const activating = !procedure.isActive;
+    const action = activating ? 'activar' : 'inactivar';
+    const accepted = await confirm(
+      `¿Confirmas que deseas ${action} el procedimiento "${procedure.name}"?`,
+      `Sí, ${action}`,
+      activating ? 'success' : 'danger',
+    );
+    if (!accepted) return;
+
     try {
-      const updated = procedure.isActive
-        ? await proceduresApi.deactivate(procedure.id)
-        : await proceduresApi.activate(procedure.id);
+      const updated = activating
+        ? await proceduresApi.activate(procedure.id)
+        : await proceduresApi.deactivate(procedure.id);
       setItems((current) => current.map((item) => (item.id === procedure.id ? updated : item)));
       showToast(
-        procedure.isActive ? 'Procedimiento inactivado correctamente' : 'Procedimiento activado correctamente',
-        'success'
+        activating ? 'Procedimiento activado correctamente' : 'Procedimiento inactivado correctamente',
+        'success',
       );
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : 'Error al actualizar el estado del procedimiento', 'error');

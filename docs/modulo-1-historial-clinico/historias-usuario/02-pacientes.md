@@ -6,8 +6,8 @@ Historias de usuario del Módulo 1 – Historial Clínico (HU-07 a HU-12).
 | --- | --- | --- |
 | HU-07 | Registrar datos del paciente | Recepcionista, Gerente, Veterinario |
 | HU-08 | Actualizar datos del Paciente | Recepcionista,Gerente, Veterinario |
-| HU-09 | Dar de baja a un Paciente | Gerente / Veterinario |
-| HU-10 | Inactivar a un Paciente | Recepcionista,Gerente |
+| HU-09 | Dar de baja a un Paciente | Gerente |
+| HU-10 | Inactivar a un Paciente | Recepcionista, Gerente, Veterinario |
 | HU-11 | Activar a un Paciente | Recepcionista, Gerente |
 | HU-12 | Consultar datos del paciente | Recepcionista, Gerente, Veterinario, Técnico Veterinario |
 
@@ -205,18 +205,18 @@ Y debe permitirle únicamente consultar los datos del paciente.
 
 | Actor | Requisitos vinculados |
 | --- | --- |
-| Gerente / Veterinario | RF-07 |
+| Gerente | RF-07 |
 
 **Historia**
 
-> Como Gerente o Veterinario, quiero dar de baja a un paciente registrado, para retirarlo de forma definitiva de la gestión de la clínica (por ejemplo, por fallecimiento o traslado), sin eliminar físicamente sus datos y conservando su historial clínico.
+> Como Gerente, quiero dar de baja a un paciente registrado, para retirarlo de forma definitiva de la gestión de la clínica (por ejemplo, por fallecimiento o traslado), sin eliminar físicamente sus datos y conservando su historial clínico.
 
 **Criterios de aceptación**
 
 #### Escenario 1: Baja exitosa de un paciente
 
 ```gherkin
-Dado que el Gerente o Veterinario se encuentra en la ficha de un paciente con estado “Activo” o “Inactivo” y que no tiene citas futuras pendientes.
+Dado que el Gerente se encuentra en la ficha de un paciente con estado “Activo” o “Inactivo” y que no tiene citas pendientes.
 Cuando selecciona la opción “Dar de baja”, ingresa el motivo y confirma la acción.
 Entonces el sistema debe cambiar el estado del paciente a “De baja”.
 Y debe registrar la fecha, el usuario y el motivo de la baja, y mostrar el mensaje “Paciente dado de baja exitosamente”.
@@ -225,10 +225,10 @@ Y debe registrar la fecha, el usuario y el motivo de la baja, y mostrar el mensa
 #### Escenario 2: Confirmación y motivo obligatorios
 
 ```gherkin
-Dado que el Gerente o Veterinario selecciona la opción “Dar de baja” de un paciente.
+Dado que el Gerente selecciona la opción “Dar de baja” de un paciente.
 Cuando el sistema muestra la ventana de confirmación.
 Entonces el sistema debe advertir que la baja es definitiva y exigir un motivo.
-Y si el Gerente o Veterinario cancela o no ingresa el motivo, el estado del paciente no debe cambiar.
+Y si el Gerente cancela o no ingresa el motivo, el estado del paciente no debe cambiar.
 ```
 
 #### Escenario 3: Conservar el historial clínico de un paciente dado de baja
@@ -240,11 +240,11 @@ Entonces el sistema debe conservar todos los registros anteriores sin eliminarlo
 Y debe mostrarlos en modo solo lectura, indicando el estado “De baja”.
 ```
 
-#### Escenario 4: Baja de un paciente con citas futuras programadas
+#### Escenario 4: Baja de un paciente con citas pendientes
 
 ```gherkin
-Dado que existe un paciente con una o más citas futuras en estado “Programada” o “Confirmada”.
-Cuando el Gerente o Veterinario intenta dar de baja al paciente.
+Dado que existe un paciente con una o más citas futuras en estado “Programada” o “Confirmada”, o con una cita en estado “En curso”.
+Cuando el Gerente intenta dar de baja al paciente.
 Entonces el sistema debe advertir que existen citas pendientes e impedir la baja.
 Y debe indicar que las citas deben cancelarse o reprogramarse, según las reglas del módulo de Agenda de Citas, antes de completar la baja.
 ```
@@ -261,7 +261,7 @@ Y debe impedir la modificación de sus datos y la reactivación desde el sistema
 #### Escenario 6: Restricción de la acción según el rol
 
 ```gherkin
-Dado que el Recepcionista o el Técnico Veterinario accede a la ficha de un paciente.
+Dado que el Recepcionista, el Veterinario o el Técnico Veterinario accede a la ficha de un paciente.
 Cuando el sistema muestra las acciones disponibles.
 Entonces el sistema no debe mostrar la opción “Dar de baja”.
 ```
@@ -272,18 +272,18 @@ Entonces el sistema no debe mostrar la opción “Dar de baja”.
 
 | Actor | Requisitos vinculados |
 | --- | --- |
-| Recepcionista,Gerente | — |
+| Recepcionista, Gerente, Veterinario | — |
 
 **Historia**
 
-> Como Recepcionista o Gerente, quiero inactivar temporalmente a un paciente registrado, para impedir que sea seleccionado en el agendamiento de nuevas citas mientras no requiera atención, conservando todos sus datos y su historial clínico.
+> Como Recepcionista, Gerente o Veterinario, quiero inactivar temporalmente a un paciente registrado, para impedir que sea seleccionado en el agendamiento de nuevas citas mientras no requiera atención, conservando todos sus datos y su historial clínico.
 
 **Criterios de aceptación**
 
 #### Escenario 1: Inactivación exitosa de un paciente
 
 ```gherkin
-Dado que el Recepcionista o Gerente se encuentra en la ficha de un paciente con estado “Activo” y que no tiene citas futuras pendientes.
+Dado que el Recepcionista, Gerente o Veterinario se encuentra en la ficha de un paciente con estado “Activo” y que no tiene citas pendientes.
 Cuando selecciona la opción “Inactivar” y confirma la acción.
 Entonces el sistema debe cambiar el estado del paciente de “Activo” a “Inactivo”.
 Y debe conservar sus datos y su historial clínico, y mostrar el mensaje “Paciente inactivado exitosamente”.
@@ -293,7 +293,7 @@ Y debe conservar sus datos y su historial clínico, y mostrar el mensaje “Paci
 
 ```gherkin
 Dado que existe un paciente con estado “Inactivo”.
-Cuando el Recepcionista o Gerente intenta seleccionarlo en el formulario de agendamiento de una nueva cita.
+Cuando el Recepcionista, Gerente o Veterinario intenta seleccionarlo en el formulario de agendamiento de una nueva cita.
 Entonces el sistema debe excluirlo de los pacientes disponibles para el agendamiento.
 Y debe impedir que sea seleccionado para la cita.
 ```
@@ -307,11 +307,11 @@ Entonces el sistema debe conservar todos los registros clínicos anteriores.
 Y debe permitir su consulta al Veterinario y al Técnico Veterinario.
 ```
 
-#### Escenario 4: Inactivación de un paciente con citas futuras programadas
+#### Escenario 4: Inactivación de un paciente con citas pendientes
 
 ```gherkin
-Dado que existe un paciente activo con una o más citas futuras en estado “Programada” o “Confirmada”.
-Cuando el Recepcionista o Gerente intenta inactivarlo.
+Dado que existe un paciente activo con una o más citas futuras en estado “Programada” o “Confirmada”, o con una cita en estado “En curso”.
+Cuando el Recepcionista, Gerente o Veterinario intenta inactivarlo.
 Entonces el sistema debe advertir que existen citas pendientes e impedir la inactivación.
 Y debe indicar que las citas deben cancelarse o reprogramarse antes de completar la acción.
 ```

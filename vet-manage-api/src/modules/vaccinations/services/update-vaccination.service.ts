@@ -48,17 +48,25 @@ export class UpdateVaccinationService {
   ): Promise<UpdatedVaccinationResult> {
     const patient = await this.patients.findById(patientId);
     if (!patient) throw fail(VACCINATION_MESSAGES.patientNotFound, 404, [], 'VACCINATION_PATIENT_NOT_FOUND');
+    if (patient.status !== 'ACTIVE') throw fail(VACCINATION_MESSAGES.patientNotActiveEdit, 409, [], 'VACCINATION_PATIENT_NOT_ACTIVE');
 
-    const current = await this.vaccinations.findByIdAndPatient(vaccinationId, patientId);
-    if (!current) throw fail(VACCINATION_MESSAGES.vaccinationNotFound, 404, [], 'VACCINATION_NOT_FOUND');
+    const data = await validateVaccinationFields(dto, patient, this.catalog, { context: 'edit' });
 
-    const data = await validateVaccinationFields(dto, patient.birthDate, this.catalog);
-    const changes = this.diff(current, data);
-    if (changes.length === 0) {
-      return { message: VACCINATION_MESSAGES.noChanges, vaccination: toVaccinationItem(current) };
-    }
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.vaccinations.lockPatient(patientId, tx);
+      const current = await this.vaccinations.findByIdAndPatient(vaccinationId, patientId, tx);
+      if (!current) throw fail(VACCINATION_MESSAGES.vaccinationNotFound, 404, [], 'VACCINATION_NOT_FOUND');
+      if (current.status === 'VOIDED') throw fail(VACCINATION_MESSAGES.voided, 409, [], 'VACCINATION_VOIDED');
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+      const changes = this.diff(current, data);
+      if (changes.length === 0) {
+        return { message: VACCINATION_MESSAGES.noChanges, vaccination: toVaccinationItem(current) };
+      }
+
+      const duplicateKey = { patientId, vaccineId: data.vaccineId, applicationDate: data.applicationDate, lot: data.lot, excludeId: vaccinationId };
+      if (await this.vaccinations.existsDuplicate(duplicateKey, tx)) {
+        throw fail(VACCINATION_MESSAGES.duplicate, 409, ['vaccineId', 'applicationDate', 'lot'], 'VACCINATION_DUPLICATE');
+      }
       const vaccination = await this.vaccinations.update(vaccinationId, data, tx);
       const history: NewVaccinationChange[] = changes.map((change) => ({
         vaccinationId,
@@ -76,10 +84,10 @@ export class UpdateVaccinationService {
         previousValue: Object.fromEntries(changes.map((change) => [change.field, change.previousValue])),
         newValue: Object.fromEntries(changes.map((change) => [change.field, change.newValue])),
       });
-      return vaccination;
+      return { message: VACCINATION_MESSAGES.updated, vaccination: toVaccinationItem(vaccination) };
     });
 
-    return { message: VACCINATION_MESSAGES.updated, vaccination: toVaccinationItem(updated) };
+    return result;
   }
 
   // Compara contra los valores actuales ya formateados para mostrar (fechas DD-MM-AAAA, dosis legible).

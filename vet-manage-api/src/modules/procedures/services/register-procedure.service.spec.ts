@@ -4,13 +4,14 @@ import { RegisterProcedureService } from './register-procedure.service.js';
 
 const actorId = 'user-1';
 const type = { id: 'type-1', name: 'Cirugía', isActive: true };
-const tx = { name: 'tx' };
+const tx = { marker: 'tx' };
 
 describe('RegisterProcedureService', () => {
   const findProcedureType = vi.fn();
   const findByNameInType = vi.fn();
   const findActiveProducts = vi.fn();
   const create = vi.fn();
+  const publish = vi.fn(async () => undefined);
   const audit = { record: vi.fn(async () => undefined) };
   const prisma = { $transaction: vi.fn(async (run: (client: unknown) => unknown) => run(tx)) };
   let service: RegisterProcedureService;
@@ -23,12 +24,16 @@ describe('RegisterProcedureService', () => {
     create.mockResolvedValue({
       id: 'procedure-1',
       name: 'Castración Felina',
+      basePrice: 75,
+      requiresHospitalization: false,
+      procedureType: { id: type.id, name: type.name },
       supplies: [{ productId: 'product-1', quantity: 2 }],
     });
     service = new RegisterProcedureService(
       { findProcedureType, findByNameInType, findActiveProducts, create } as unknown as ProceduresRepository,
       prisma as never,
       audit as never,
+      { publish } as never,
     );
   });
 
@@ -53,6 +58,11 @@ describe('RegisterProcedureService', () => {
       supplies: [{ productId: 'product-1', quantity: 2 }],
     }, tx);
     expect(result.id).toBe('procedure-1');
+    expect(publish).toHaveBeenCalledWith(tx, expect.objectContaining({
+      id: 'procedure-1',
+      name: 'Castración Felina',
+      procedureType: { id: type.id, name: type.name },
+    }));
     expect(audit.record).toHaveBeenCalledWith(tx, {
       actorId,
       action: 'Registrar',

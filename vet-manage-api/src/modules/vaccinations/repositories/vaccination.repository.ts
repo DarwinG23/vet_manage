@@ -62,6 +62,31 @@ export type NewVaccinationChange = {
 export class VaccinationRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  // Serializa los registros y ediciones de un mismo paciente hasta el fin de la transacción, sin tocar
+  // la tabla de pacientes (otro dominio): así dos peticiones idénticas no pasan ambas la revisión de duplicados.
+  async lockPatient(patientId: string, tx: Prisma.TransactionClient): Promise<void> {
+    // pg_advisory_xact_lock devuelve void y Prisma no puede leer esa columna: se llama desde FROM y se devuelve 1.
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${'vaccinations:' + patientId}))`;
+  }
+
+  // Vacunación con la misma vacuna, fecha de aplicación y lote para el paciente (DEF-S3-48).
+  async existsDuplicate(
+    key: { patientId: string; vaccineId: string; applicationDate: Date; lot: string; excludeId?: string },
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const found = await tx.vaccination.findFirst({
+      where: {
+        patientId: key.patientId,
+        vaccineId: key.vaccineId,
+        applicationDate: key.applicationDate,
+        lot: { equals: key.lot, mode: 'insensitive' },
+        ...(key.excludeId ? { id: { not: key.excludeId } } : {}),
+      },
+      select: { id: true },
+    });
+    return found !== null;
+  }
+
   create(data: NewVaccination, tx: Prisma.TransactionClient): Promise<VaccinationRecord> {
     return tx.vaccination.create({ data, select: vaccinationSelect });
   }
@@ -75,8 +100,9 @@ export class VaccinationRepository {
     });
   }
 
-  findByIdAndPatient(vaccinationId: string, patientId: string): Promise<VaccinationRecord | null> {
-    return this.prisma.vaccination.findFirst({
+  findByIdAndPatient(vaccinationId: string, patientId: string, tx?: Prisma.TransactionClient): Promise<VaccinationRecord | null> {
+    const client = tx ?? this.prisma;
+    return client.vaccination.findFirst({
       where: { id: vaccinationId, patientId },
       select: vaccinationSelect,
     });

@@ -3,8 +3,9 @@ import type { FormEvent } from 'react';
 import {
   CalendarIcon, GenderIcon, HeartIcon, PaletteIcon, PawIcon, RulerIcon, ScaleIcon, TagIcon,
 } from '../../../common/components/icons';
+import { apiFieldErrors, generalMessage } from '../../../common/validation/form-errors';
 import { ApiError } from '../../../infrastructure/api/http-client';
-import { maskBirthDate, toPatientEditInput, validatePatientChanges } from '../schemas/patient';
+import { maskBirthDate, sanitizeMeasureInput, toPatientEditInput, validatePatientChanges } from '../schemas/patient';
 import type { PatientEditInput } from '../schemas/patient';
 import { GENDER_LABELS, REPRODUCTIVE_STATUS_LABELS } from '../types';
 import type { PatientChanges, PatientSearchItem, SpeciesOption } from '../types';
@@ -75,7 +76,8 @@ export function PatientEditForm({
     const validation = validatePatientChanges(initial, form);
     if (!validation.valid) {
       setErrors(validation.errors);
-      setFormError(validation.message);
+      // Un error de un solo campo se muestra bajo ese campo, sin repetirlo como mensaje general.
+      setFormError(generalMessage(validation.errors, validation.message));
       return;
     }
 
@@ -86,11 +88,13 @@ export function PatientEditForm({
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'No se pudo actualizar el paciente';
       if (cause instanceof ApiError) {
-        const fieldErrors: EditErrors = {};
-        for (const field of cause.errors) if (FIELDS.has(field)) fieldErrors[field as EditField] = message;
+        // Bajo el campo si el API señala uno solo; si señala varios (p. ej., un duplicado), solo como mensaje general.
+        const fieldErrors = apiFieldErrors<EditField>(cause.errors, FIELDS, message);
         setErrors(fieldErrors);
+        setFormError(generalMessage(fieldErrors, message));
+      } else {
+        setFormError(message);
       }
-      setFormError(message);
     }
   };
 
@@ -155,12 +159,12 @@ export function PatientEditForm({
 
           <Field id="edit-patient-weight" label="Peso (kg)" required error={errors.weightKg} icon={<ScaleIcon size={16} />}>
             <input id="edit-patient-weight" value={form.weightKg} inputMode="decimal" disabled={busy}
-              aria-invalid={Boolean(errors.weightKg)} onChange={(event) => update('weightKg', event.target.value)} />
+              aria-invalid={Boolean(errors.weightKg)} onChange={(event) => update('weightKg', sanitizeMeasureInput(event.target.value))} />
           </Field>
 
           <Field id="edit-patient-height" label="Talla (cm)" required error={errors.heightCm} icon={<RulerIcon size={16} />}>
             <input id="edit-patient-height" value={form.heightCm} inputMode="decimal" disabled={busy}
-              aria-invalid={Boolean(errors.heightCm)} onChange={(event) => update('heightCm', event.target.value)} />
+              aria-invalid={Boolean(errors.heightCm)} onChange={(event) => update('heightCm', sanitizeMeasureInput(event.target.value))} />
           </Field>
 
           <Field id="edit-patient-color" label="Color" optional error={errors.color} icon={<PaletteIcon size={16} />}>

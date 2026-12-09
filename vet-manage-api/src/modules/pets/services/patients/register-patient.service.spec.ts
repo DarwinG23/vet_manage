@@ -174,13 +174,12 @@ describe('RegisterPatientService', () => {
   });
 
   describe('Escenario 6: fecha de nacimiento', () => {
-    it.each(['2024-05-10', '31-02-2024', '20-11-2026'])('rechaza %s', async (birthDate) => {
-      await expectError(
-        ctx.service.execute({ ...validInput(), birthDate }, ACTOR_ID),
-        PATIENT_MESSAGES.invalidBirthDate,
-        400,
-        ['birthDate'],
-      );
+    it.each([
+      ['2024-05-10', PATIENT_MESSAGES.invalidBirthDate],
+      ['31-02-2024', PATIENT_MESSAGES.invalidBirthDate],
+      ['20-11-2026', PATIENT_MESSAGES.futureBirthDate],
+    ])('rechaza %s con un mensaje según el error', async (birthDate, message) => {
+      await expectError(ctx.service.execute({ ...validInput(), birthDate }, ACTOR_ID), message, 400, ['birthDate']);
     });
 
     it('acepta la fecha de hoy', async () => {
@@ -203,13 +202,10 @@ describe('RegisterPatientService', () => {
       );
     });
 
-    it('rechaza valores que no caben en la columna', async () => {
-      await expectError(
-        ctx.service.execute({ ...validInput(), weightKg: 10000 }, ACTOR_ID),
-        PATIENT_MESSAGES.measureTooLarge,
-        400,
-        ['weightKg'],
-      );
+    // DEF-S3-22: los límites de peso (1500 kg) y talla (300 cm) también aplican al registro.
+    it('rechaza un peso mayor a 1500 kg y una talla mayor a 300 cm', async () => {
+      await expectError(ctx.service.execute({ ...validInput(), weightKg: 1500.01 }, ACTOR_ID), PATIENT_MESSAGES.weightTooLarge, 400, ['weightKg']);
+      await expectError(ctx.service.execute({ ...validInput(), heightCm: 300.01 }, ACTOR_ID), PATIENT_MESSAGES.heightTooLarge, 400, ['heightCm']);
     });
   });
 

@@ -33,4 +33,9 @@ describe('vaccinationsApi (HU-21/HU-22)', () => {
     });
     expect(getJson).toHaveBeenCalledWith('/pets/pt-1/vaccinations/v-1/changes');
   });
+
+  it('pide solo las vacunas de la especie del paciente (DEF-S3-47)', async () => {
+    await vaccinationsApi.listVaccines('pt-1');
+    expect(getJson).toHaveBeenCalledWith('/vaccinations/vaccines?patientId=pt-1');
+  });
 });
