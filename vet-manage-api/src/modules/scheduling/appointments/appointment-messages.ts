@@ -9,4 +9,6 @@ export const APPOINTMENT_MESSAGES = {
   outsideWorkingHours: 'Veterinario no disponible: el horario está fuera de su jornada de atención en esta sucursal',
   roomUnavailable: 'Consultorio no disponible',
   notOnSlot: 'La hora debe ser en punto o media hora',
+  // Un procedimiento inactivo del catálogo deja de ofrecerse en la agenda.
+  inactiveProcedure: 'El servicio no está disponible porque el procedimiento está inactivo',
 } as const;

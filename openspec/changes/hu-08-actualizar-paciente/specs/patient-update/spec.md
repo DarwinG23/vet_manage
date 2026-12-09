@@ -39,10 +39,10 @@ The system SHALL validate every sent field before writing and SHALL NOT apply an
 - **THEN** the system answers `400` with "El peso y la talla deben ser valores numéricos mayores que cero", indicates `weightKg` as the invalid field and does not store the new name either
 
 #### Scenario: Boundary - weight and height limits
-- **WHEN** the request sends `weightKg` 0.01 and `heightCm` 9999.99
+- **WHEN** the request sends `weightKg` 0.01, `weightKg` 1500 or `heightCm` 300
 - **THEN** the update is accepted
-- **AND WHEN** it sends `weightKg` 10000
-- **THEN** the system answers `400` with "El peso y la talla no pueden superar 9999.99"
+- **AND WHEN** it sends `weightKg` 1500.01 or `heightCm` 300.01
+- **THEN** the system answers `400` with "El peso no puede superar 1500 kg" or "La talla no puede superar 300 cm" (DEF-S3-22; also applies to the registration)
 
 #### Scenario: Boundary - name and color length
 - **WHEN** the request sends a name of 100 characters and a color of 50 characters
@@ -92,3 +92,38 @@ Only users with `pets:update` (Receptionist, Manager and Veterinarian) SHALL upd
 #### Scenario: Negative - no session
 - **WHEN** the request has no valid session
 - **THEN** the system answers `401`
+
+### Requirement: Realistic patient data (Sprint 3 defects)
+The system SHALL reject, both when registering and when updating a patient, with a message that names the kind of error: a birth date earlier than 50 years before today in the clinic time zone, a name with characters other than letters, numbers, spaces, periods, hyphens and apostrophes, and a color with characters other than letters, spaces, commas, hyphens and slashes.
+
+#### Scenario: Boundary - birth date 50 years ago (DEF-S3-24)
+- **WHEN** the birth date is exactly 50 years before today
+- **THEN** it is accepted
+- **AND WHEN** it is one day earlier
+- **THEN** the system answers `400` with "La fecha de nacimiento supera la edad máxima permitida de 50 años"
+- **AND WHEN** it is "01-01-1900"
+- **THEN** the system answers `400` with "La fecha de nacimiento supera la edad máxima permitida de 50 años (el paciente tendría 126 años)"
+
+#### Scenario: Negative - future or non-existent birth date
+- **WHEN** the birth date is after today
+- **THEN** the system answers `400` with "La fecha de nacimiento no puede ser posterior a la fecha actual"
+- **AND WHEN** the birth date does not exist (e.g. "31-02-2024") or does not follow DD-MM-YYYY
+- **THEN** the system answers `400` with "Fecha de nacimiento inválida"
+
+#### Scenario: Negative - symbols in name or color (DEF-S3-27)
+- **WHEN** the name is "Luna@@" or the color is "Blanco@@"
+- **THEN** the system answers `400` with "El nombre solo admite letras, números, espacios, puntos, guiones y apóstrofos" or "El color solo admite letras, espacios, comas, guiones y barras"
+
+### Requirement: Patients of a deactivated client are read-only
+The system SHALL reject the update of a patient whose client is `DEACTIVATED`.
+
+#### Scenario: Negative - client deactivated (DEF-S3-23)
+- **WHEN** the patient's client has status `DEACTIVATED`
+- **THEN** the system answers `409` with "No se puede editar un paciente cuyo cliente está dado de baja" and nothing changes
+
+### Requirement: Simultaneous identical updates
+The system SHALL lock the patient's row during the update transaction, so that simultaneous identical requests apply the change once and create a single audit record.
+
+#### Scenario: Two identical requests at the same time (DEF-S3-29)
+- **WHEN** two requests change the weight of the same patient from 14 to 13 at the same time
+- **THEN** both answer `200`, the weight is 13 and only one audit record "Actualizar" is created

@@ -143,6 +143,7 @@ describe('BreedsPage', () => {
       '¿Confirmas que deseas inactivar la raza "Labrador"?',
       'Sí, inactivar',
       'danger',
+      'Cancelar',
     );
     await waitFor(() => expect(breedApi.inactivateBreed).toHaveBeenCalledWith('br-1'));
     expect(await screen.findByText('Inactiva')).toBeInTheDocument();
@@ -175,6 +176,17 @@ describe('BreedsPage', () => {
     await waitFor(() => expect(breedApi.activateBreed).toHaveBeenCalledWith('br-1'));
     expect(await screen.findByText('Activa')).toBeInTheDocument();
     expect(showToast).toHaveBeenCalledWith('Raza activada correctamente', 'success');
+  });
+
+  it('muestra el conflicto de la API y conserva el estado visible si la raza ya cambió', async () => {
+    vi.mocked(breedApi.inactivateBreed).mockRejectedValue(new Error('La raza ya está inactiva'));
+    renderPage();
+    await screen.findByText('Labrador');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Inactivar Labrador' }));
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('La raza ya está inactiva', 'error'));
+    expect(screen.getByText('Activa')).toBeInTheDocument();
   });
 
   it('actualiza una raza exitosamente y muestra toast de confirmación', async () => {

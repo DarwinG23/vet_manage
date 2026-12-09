@@ -5,7 +5,7 @@ import { ChangeClientStatusService, CLIENT_STATUS_MESSAGES } from './change-clie
 type Tx = {
   client: {
     findUnique: ReturnType<typeof vi.fn>;
-    update: ReturnType<typeof vi.fn>;
+    updateMany: ReturnType<typeof vi.fn>;
   };
 };
 
@@ -27,7 +27,7 @@ function baseTx(clientOverrides: Record<string, unknown> = {}): Tx {
         person: { identification: '1104567890', firstName: 'Juan', lastName: 'Pérez' },
         ...clientOverrides,
       }),
-      update: vi.fn().mockResolvedValue(undefined),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
   };
 }
@@ -43,8 +43,8 @@ describe('ChangeClientStatusService', () => {
       message: CLIENT_STATUS_MESSAGES.inactivated,
       client: { id: 'c-1', status: 'INACTIVE' },
     });
-    expect(tx.client.update).toHaveBeenCalledWith({
-      where: { id: 'c-1' },
+    expect(tx.client.updateMany).toHaveBeenCalledWith({
+      where: { id: 'c-1', status: 'ACTIVE' },
       data: { status: 'INACTIVE' },
     });
     expect(audit.record).toHaveBeenCalledWith(tx, {
@@ -66,7 +66,7 @@ describe('ChangeClientStatusService', () => {
       statusCode: 404,
       message: CLIENT_STATUS_MESSAGES.notFound,
     });
-    expect(tx.client.update).not.toHaveBeenCalled();
+    expect(tx.client.updateMany).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
@@ -78,7 +78,7 @@ describe('ChangeClientStatusService', () => {
     expect(error).toBeInstanceOf(ApiException);
     expect((error as ApiException).statusCode).toBe(400);
     expect((error as ApiException).message).toBe(CLIENT_STATUS_MESSAGES.deactivated);
-    expect(tx.client.update).not.toHaveBeenCalled();
+    expect(tx.client.updateMany).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
@@ -92,7 +92,7 @@ describe('ChangeClientStatusService', () => {
       message: CLIENT_STATUS_MESSAGES.inactivated,
       client: { id: 'c-1', status: 'INACTIVE' },
     });
-    expect(tx.client.update).not.toHaveBeenCalled();
+    expect(tx.client.updateMany).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
@@ -107,8 +107,8 @@ describe('ChangeClientStatusService', () => {
         message: 'Cliente activado correctamente',
         client: { id: 'c-1', status: 'ACTIVE' },
       });
-      expect(tx.client.update).toHaveBeenCalledWith({
-        where: { id: 'c-1' },
+      expect(tx.client.updateMany).toHaveBeenCalledWith({
+        where: { id: 'c-1', status: 'INACTIVE' },
         data: { status: 'ACTIVE' },
       });
       expect(audit.record).toHaveBeenCalledWith(tx, {
@@ -133,8 +133,33 @@ describe('ChangeClientStatusService', () => {
         message: CLIENT_STATUS_MESSAGES.alreadyActive,
         code: 'CLIENT_ALREADY_ACTIVE',
       });
-      expect(tx.client.update).not.toHaveBeenCalled();
+      expect(tx.client.updateMany).not.toHaveBeenCalled();
       expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('una pareja concurrente de activaciones produce un éxito, un 409 y una sola auditoría', async () => {
+      let status = 'INACTIVE';
+      const tx = baseTx({ status: 'INACTIVE' });
+      tx.client.findUnique.mockImplementation(async () => ({
+        id: 'c-1',
+        status,
+        person: { identification: '1104567890', firstName: 'Juan', lastName: 'Pérez' },
+      }));
+      tx.client.updateMany.mockImplementation(async (args: { where: { status: string }; data: { status: string } }) => {
+        if (status !== args.where.status) return { count: 0 };
+        status = args.data.status;
+        return { count: 1 };
+      });
+      const { service, audit } = build(tx);
+
+      const results = await Promise.all([
+        service.activate('c-1', 'u-manager').then(() => null, (error: unknown) => error),
+        service.activate('c-1', 'u-manager').then(() => null, (error: unknown) => error),
+      ]);
+
+      expect(results.filter((result) => result === null)).toHaveLength(1);
+      expect(results.find((result) => result !== null)).toMatchObject({ statusCode: 409 });
+      expect(audit.record).toHaveBeenCalledTimes(1);
     });
 
     it('devuelve 404 si el cliente no existe', async () => {
@@ -146,7 +171,7 @@ describe('ChangeClientStatusService', () => {
         statusCode: 404,
         message: 'Cliente no encontrado',
       });
-      expect(tx.client.update).not.toHaveBeenCalled();
+      expect(tx.client.updateMany).not.toHaveBeenCalled();
       expect(audit.record).not.toHaveBeenCalled();
     });
 
@@ -162,7 +187,7 @@ describe('ChangeClientStatusService', () => {
         message: 'No se puede activar un cliente dado de baja',
         code: 'CLIENT_STATUS_DEACTIVATED',
       });
-      expect(tx.client.update).not.toHaveBeenCalled();
+      expect(tx.client.updateMany).not.toHaveBeenCalled();
       expect(audit.record).not.toHaveBeenCalled();
     });
   });
@@ -186,8 +211,8 @@ describe('ChangeClientStatusService', () => {
         message: 'Cliente dado de baja correctamente',
         client: { id: 'c-1', status: 'DEACTIVATED', deactivatedAt: NOW.toISOString(), deactivationReason: 'Se mudó de ciudad' },
       });
-      expect(tx.client.update).toHaveBeenCalledWith({
-        where: { id: 'c-1' },
+      expect(tx.client.updateMany).toHaveBeenCalledWith({
+        where: { id: 'c-1', status },
         data: { status: 'DEACTIVATED', deactivatedAt: NOW, deactivatedById: 'u-manager', deactivationReason: 'Se mudó de ciudad' },
       });
       expect(audit.record).toHaveBeenCalledWith(tx, {
@@ -207,7 +232,7 @@ describe('ChangeClientStatusService', () => {
 
       await service.deactivate('c-1', '   Solicitud del cliente  ', 'u-vet');
 
-      expect(tx.client.update.mock.calls[0][0].data.deactivationReason).toBe('Solicitud del cliente');
+      expect(tx.client.updateMany.mock.calls[0][0].data.deactivationReason).toBe('Solicitud del cliente');
     });
 
     // Negativos
@@ -236,7 +261,7 @@ describe('ChangeClientStatusService', () => {
         statusCode: 404,
         message: 'Cliente no encontrado',
       });
-      expect(tx.client.update).not.toHaveBeenCalled();
+      expect(tx.client.updateMany).not.toHaveBeenCalled();
       expect(audit.record).not.toHaveBeenCalled();
     });
 
@@ -248,8 +273,35 @@ describe('ChangeClientStatusService', () => {
         statusCode: 409,
         message: 'El cliente está desactivado',
       });
-      expect(tx.client.update).not.toHaveBeenCalled();
+      expect(tx.client.updateMany).not.toHaveBeenCalled();
       expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('una pareja concurrente de bajas produce un éxito, un 409 y una sola auditoría', async () => {
+      let status = 'ACTIVE';
+      const tx = baseTx();
+      tx.client.findUnique.mockImplementation(async () => ({
+        id: 'c-1',
+        status,
+        person: { identification: '1104567890', firstName: 'Juan', lastName: 'Pérez' },
+      }));
+      tx.client.updateMany.mockImplementation(
+        async (args: { where: { status: string }; data: { status: string } }) => {
+          if (status !== args.where.status) return { count: 0 };
+          status = args.data.status;
+          return { count: 1 };
+        },
+      );
+      const { service, audit } = build(tx);
+
+      const results = await Promise.all([
+        service.deactivate('c-1', 'Motivo', 'u-manager').then(() => null, (error: unknown) => error),
+        service.deactivate('c-1', 'Motivo', 'u-manager').then(() => null, (error: unknown) => error),
+      ]);
+
+      expect(results.filter((result) => result === null)).toHaveLength(1);
+      expect(results.find((result) => result !== null)).toMatchObject({ statusCode: 409 });
+      expect(audit.record).toHaveBeenCalledTimes(1);
     });
 
     it('si falla la auditoría, la baja falla (misma transacción)', async () => {

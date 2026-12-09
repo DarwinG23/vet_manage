@@ -11,9 +11,9 @@ The system SHALL expose `PATCH /api/v1/pets/:patientId/activate`, protected by t
 - **WHEN** a Manager activates an inactive patient and then registers an appointment for that patient's client
 - **THEN** the patient appears among the selectable patients and the appointment can be registered
 
-#### Scenario: Positive - already active patient
+#### Scenario: Negative - already active patient (DEF-S3-37)
 - **WHEN** a Manager activates a patient that is already `ACTIVE`
-- **THEN** the system answers `200` with "Paciente activado exitosamente" and does not write nor audit anything
+- **THEN** the system answers `409` with "El paciente ya está activo" and does not write nor audit anything, like the inactivation of HU-10
 
 ### Requirement: Deactivated patient cannot be activated
 The system SHALL reject the activation of a patient with status `DEACTIVATED`.
@@ -36,3 +36,21 @@ Only users with `pets:activate` (Receptionist and Manager) SHALL activate patien
 #### Scenario: Negative - no session
 - **WHEN** the request has no valid session
 - **THEN** the system answers `401`
+
+### Requirement: The client must be active (Sprint 3 defects)
+The system SHALL activate a patient only when its client is `ACTIVE`.
+
+#### Scenario: Negative - client deactivated (DEF-S3-35)
+- **WHEN** the client of the inactive patient is `DEACTIVATED`
+- **THEN** the system answers `409` with "No se puede activar un paciente cuyo cliente está dado de baja"
+
+#### Scenario: Negative - client inactive (DEF-S3-36)
+- **WHEN** the client of the inactive patient is `INACTIVE`
+- **THEN** the system answers `409` with "Active primero al cliente para poder activar a su paciente"
+
+### Requirement: Simultaneous activations
+The system SHALL lock the patient's row during the activation transaction.
+
+#### Scenario: Three activations at the same time (DEF-S3-39)
+- **WHEN** three requests activate the same inactive patient at the same time
+- **THEN** one answers `200`, the others answer `409` "El paciente ya está activo" and a single audit record "Activar" is created

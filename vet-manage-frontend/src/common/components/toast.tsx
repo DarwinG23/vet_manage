@@ -12,6 +12,7 @@ type Toast = {
 type ConfirmData = {
   message: string;
   actionLabel: string;
+  cancelLabel: string;
   type: 'danger' | 'success';
   resolve: (accepted: boolean) => void;
 };
@@ -33,12 +34,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const confirm = useCallback((
     message: string,
     actionLabel = 'Aceptar',
-    type: 'danger' | 'success' = 'danger'
+    type: 'danger' | 'success' = 'danger',
+    cancelLabel = 'No',
   ): Promise<boolean> => {
     return new Promise((resolve) => {
       setConfirmData({
         message,
         actionLabel,
+        cancelLabel,
         type,
         resolve
       });
@@ -78,7 +81,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 className="confirm-cancel"
                 onClick={() => handleConfirm(false)}
               >
-                No
+                {confirmData.cancelLabel}
               </button>
 
               <button

@@ -41,3 +41,21 @@ The form SHALL show the patient's current weight in its header, a vaccine select
 #### Scenario: Positive - cancel
 - **WHEN** the user presses «Cancelar»
 - **THEN** the form closes without sending a request
+
+### Requirement: Dose field input (Sprint 3 defects)
+While typing, the field «Dosis» SHALL accept only an amount followed by the beginning of a valid unit (ml, mg, tableta or dosis).
+
+#### Scenario: Symbols or loose letters (DEF-S3-49)
+- **WHEN** the user types "@@" or "abc" in «Dosis»
+- **THEN** the field stays empty
+
+### Requirement: Each error shown once (QA retest, Sprint 3)
+The registration and edit forms SHALL show each error once: under its field when it belongs to a single field, or as a general message when it involves several fields or none.
+
+#### Scenario: Identical vaccination (DEF-S3-48)
+- **WHEN** the API rejects the registration because an identical vaccination exists
+- **THEN** «Ya existe una vacunación con la misma vacuna, fecha de aplicación y lote para este paciente» is shown once, as a general message, and not under each field
+
+#### Scenario: Error of a single field
+- **WHEN** the dose is "0 ml" or the API rejects only the lot
+- **THEN** the message is shown only under that field

@@ -9,7 +9,7 @@ type Tx = {
   user: {
     findUnique: ReturnType<typeof vi.fn>;
     count: ReturnType<typeof vi.fn>;
-    update: ReturnType<typeof vi.fn>;
+    updateMany: ReturnType<typeof vi.fn>;
   };
   userRole: {
     deleteMany: ReturnType<typeof vi.fn>;
@@ -45,7 +45,7 @@ function baseTx(userOverrides: Record<string, unknown> = {}): Tx {
         ...userOverrides,
       }),
       count: vi.fn().mockResolvedValue(1),
-      update: vi.fn().mockResolvedValue(undefined),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     userRole: {
       deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -73,8 +73,8 @@ describe('DeactivateUserService', () => {
         roles: [{ name: 'veterinarian', displayName: 'Veterinario' }],
       },
     });
-    expect(tx.user.update).toHaveBeenCalledWith({
-      where: { id: 'u-vet' },
+    expect(tx.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'u-vet', status: 'ACTIVE' },
       data: {
         status: 'DEACTIVATED',
         deactivatedAt: expect.any(Date),
@@ -140,7 +140,7 @@ describe('DeactivateUserService', () => {
       statusCode: 400,
       message: DEACTIVATE_USER_MESSAGES.selfDeactivation,
     });
-    expect(tx.user.update).not.toHaveBeenCalled();
+    expect(tx.user.updateMany).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
@@ -162,7 +162,7 @@ describe('DeactivateUserService', () => {
       statusCode: 400,
       message: DEACTIVATE_USER_MESSAGES.lastAdmin,
     });
-    expect(tx.user.update).not.toHaveBeenCalled();
+    expect(tx.user.updateMany).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
@@ -200,7 +200,7 @@ describe('DeactivateUserService', () => {
     expect(tx.userRole.deleteMany).toHaveBeenCalledWith({
       where: { id: { in: ['ur-staff'] } },
     });
-    expect(tx.user.update).not.toHaveBeenCalled();
+    expect(tx.user.updateMany).not.toHaveBeenCalled();
     expect(tx.userSession.updateMany).toHaveBeenCalledWith({
       where: { userId: 'u-ana', revokedAt: null },
       data: { revokedAt: expect.any(Date) },
@@ -213,6 +213,68 @@ describe('DeactivateUserService', () => {
       previousValue: { status: 'Activo', roles: ['Cajero', 'Cliente'] },
       newValue: { status: 'Activo', roles: ['Cliente'], reason: 'Renuncia' },
     });
+  });
+
+  it('una pareja concurrente de bajas produce un éxito, un 409 y una sola auditoría', async () => {
+    let status = 'ACTIVE';
+    const tx = baseTx();
+    tx.user.findUnique.mockImplementation(async () => ({
+      id: 'u-vet',
+      status,
+      person: { identification: '1104567890', firstName: 'Luis', lastName: 'Torres' },
+      userRoles: [
+        {
+          id: 'ur-1',
+          expiresAt: null,
+          role: { name: 'veterinarian', displayName: 'Veterinario', category: 'STAFF', isActive: true },
+        },
+      ],
+    }));
+    tx.user.updateMany.mockImplementation(
+      async (args: { where: { status: string }; data: { status: string } }) => {
+        if (status !== args.where.status) return { count: 0 };
+        status = args.data.status;
+        return { count: 1 };
+      },
+    );
+    const { service, audit } = build(tx);
+
+    const results = await Promise.all([
+      service.deactivate('u-vet', { reason: 'Renuncia' }, 'u-admin').then(() => null, (error: unknown) => error),
+      service.deactivate('u-vet', { reason: 'Renuncia' }, 'u-admin').then(() => null, (error: unknown) => error),
+    ]);
+
+    expect(results.filter((result) => result === null)).toHaveLength(1);
+    expect(results.find((result) => result !== null)).toMatchObject({ statusCode: 409 });
+    expect(tx.userSession.updateMany).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechaza una segunda retirada de roles del personal sin duplicar la auditoría', async () => {
+    const tx = baseTx({
+      id: 'u-ana',
+      userRoles: [
+        {
+          id: 'ur-staff',
+          expiresAt: null,
+          role: { name: 'cashier', displayName: 'Cajero', category: 'STAFF', isActive: true },
+        },
+        {
+          id: 'ur-client',
+          expiresAt: null,
+          role: { name: 'client', displayName: 'Cliente', category: 'CLIENT', isActive: true },
+        },
+      ],
+    });
+    tx.userRole.deleteMany.mockResolvedValue({ count: 0 });
+    const { service, audit } = build(tx);
+
+    await expect(service.deactivate('u-ana', { reason: 'Renuncia' }, 'u-admin')).rejects.toMatchObject({
+      statusCode: 409,
+      message: DEACTIVATE_USER_MESSAGES.staffRolesAlreadyRemoved,
+    });
+    expect(tx.userSession.updateMany).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 
   it('rechaza un usuario inexistente o ya dado de baja', async () => {
@@ -228,7 +290,7 @@ describe('DeactivateUserService', () => {
     const { service: deactivatedService } = build(deactivatedTx);
     await expect(
       deactivatedService.deactivate('u-vet', { reason: 'Renuncia' }, 'u-admin'),
-    ).rejects.toMatchObject({ statusCode: 400, message: DEACTIVATE_USER_MESSAGES.alreadyDeactivated });
+    ).rejects.toMatchObject({ statusCode: 409, message: DEACTIVATE_USER_MESSAGES.alreadyDeactivated });
   });
 
   it('exige el permiso users:deactivate en el controlador', () => {

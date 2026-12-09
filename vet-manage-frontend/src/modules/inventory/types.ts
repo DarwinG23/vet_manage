@@ -158,6 +158,24 @@ export type BatchWriteOffResult = {
   movement: InventoryMovement;
 };
 
+// HU-07: consulta (cita) en la que se utilizan productos.
+export type Consultation = {
+  id: string;
+  number: number;
+  date: string;
+  patientName: string;
+  veterinarianName: string;
+};
+
+export type ClinicalUseDraft = { appointmentId: string; productId: string; quantity: number };
+
+export type ClinicalUseResult = {
+  product: { id: string; stock: number };
+  movement: Omit<InventoryMovement, 'observation'> & {
+    consultation: Omit<Consultation, 'veterinarianName'> | null;
+  };
+};
+
 export type InventoryMovementsPage = {
   items: InventoryMovement[];
   page: number;

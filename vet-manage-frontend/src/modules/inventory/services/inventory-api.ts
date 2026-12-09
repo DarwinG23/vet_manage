@@ -1,10 +1,17 @@
 import { getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
 import type { ReturnableSaleItem, SaleReturnDraft, SaleReturnResult } from '../types';
-import type { BatchDetail, BatchEntryDraft, BatchEntryResult, BatchInventoryMovement, BatchStockAdjustmentDraft, BatchStockAdjustmentResult, BatchWriteOffDraft, BatchWriteOffResult, CatalogItem, ExpirationAlert, InventoryCategory, InventoryMovementsPage, Product, ProductDetail, ProductDraft, ProductSearchFilters, Promotion, PromotionDraft, Sale, SaleDraft } from '../types';
+import type { BatchDetail, BatchEntryDraft, BatchEntryResult, BatchInventoryMovement, BatchStockAdjustmentDraft, BatchStockAdjustmentResult, BatchWriteOffDraft, BatchWriteOffResult, CatalogItem, ClinicalUseDraft, ClinicalUseResult, Consultation, ExpirationAlert, InventoryCategory, InventoryMovementsPage, Product, ProductDetail, ProductDraft, ProductSearchFilters, Promotion, PromotionDraft, Sale, SaleDraft } from '../types';
 
 export const inventoryApi = {
   registerBatchWriteOff(draft: BatchWriteOffDraft) {
     return postJson<BatchWriteOffResult, BatchWriteOffDraft>('/inventory/write-offs', draft);
+  },
+  // HU-07: productos utilizados durante una consulta.
+  listConsultations() {
+    return getJson<Consultation[]>('/inventory/clinical-uses/consultations');
+  },
+  registerClinicalUse(draft: ClinicalUseDraft) {
+    return postJson<ClinicalUseResult, ClinicalUseDraft>('/inventory/clinical-uses', draft);
   },
   listMovements(page = 1, batchId?: string) {
     const query = new URLSearchParams({ page: String(page), pageSize: '20' });

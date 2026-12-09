@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { StaticVaccineCatalog } from './vaccine-catalog.js';
+import { appliesToSpecies, StaticVaccineCatalog } from './vaccine-catalog.js';
 
 describe('StaticVaccineCatalog (HU-21, temporal)', () => {
   it('lista vacunas con id único, nombre y laboratorio, sin producto del inventario', async () => {
@@ -27,5 +27,15 @@ describe('StaticVaccineCatalog (HU-21, temporal)', () => {
     first.name = 'Modificada';
 
     await expect(catalog.findById(first.id)).resolves.not.toMatchObject({ name: 'Modificada' });
+  });
+
+  // DEF-S3-47
+  it('cada vacuna indica a qué especies se aplica', async () => {
+    const byId = Object.fromEntries((await new StaticVaccineCatalog().list()).map((vaccine) => [vaccine.id, vaccine]));
+
+    expect(appliesToSpecies(byId['static-rabia'], 'Felino')).toBe(true);
+    expect(appliesToSpecies(byId['static-triple-felina'], 'Canino')).toBe(false);
+    expect(appliesToSpecies(byId['static-triple-felina'], 'felino')).toBe(true);
+    expect(appliesToSpecies(byId['static-sextuple-canina'], 'Equino')).toBe(false);
   });
 });

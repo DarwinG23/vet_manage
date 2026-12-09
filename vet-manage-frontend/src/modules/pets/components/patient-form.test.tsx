@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../infrastructure/api/http-client';
@@ -63,7 +63,9 @@ describe('PatientForm', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Debe seleccionar un cliente registrado');
+    // El error es del campo «Cliente»: se muestra una sola vez, bajo ese campo, sin mensaje general.
+    expect(screen.getAllByText('Debe seleccionar un cliente registrado')).toHaveLength(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -112,8 +114,9 @@ describe('PatientForm', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
 
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('El cliente seleccionado no está disponible');
-    });
+    // El API señala un solo campo: el mensaje queda bajo ese campo y no se repite como mensaje general.
+    expect(await screen.findByText('El cliente seleccionado no está disponible')).toBeInTheDocument();
+    expect(screen.getAllByText('El cliente seleccionado no está disponible')).toHaveLength(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

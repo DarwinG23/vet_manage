@@ -44,10 +44,14 @@ export class UpdatePatientService {
 
   async execute(patientId: string, dto: UpdatePatientDto, actorId: string): Promise<UpdatedPatientResult> {
     const patient = await this.prisma.$transaction(async (tx) => {
+      await this.patients.lockForUpdate(patientId, tx);
       const current = await this.patients.findForUpdate(patientId, tx);
       if (!current) throw fail(PATIENT_MESSAGES.patientNotFound, 404, [], 'PATIENT_NOT_FOUND');
       if (current.status === 'DEACTIVATED') {
         throw fail(PATIENT_MESSAGES.deactivatedNotEditable, 409, [], 'PATIENT_DEACTIVATED_NOT_EDITABLE');
+      }
+      if (current.client.status === 'DEACTIVATED') {
+        throw fail(PATIENT_MESSAGES.clientDeactivatedNotEditable, 409, [], 'PATIENT_CLIENT_DEACTIVATED');
       }
 
       // Todo se valida antes de escribir: un dato inválido no deja cambios parciales.

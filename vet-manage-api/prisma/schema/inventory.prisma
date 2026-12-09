@@ -163,16 +163,20 @@ model InventoryMovement {
   userId        String                @map("user_id") @db.Uuid
   // HU-28: vincula la entrada con la recepción de una orden de compra.
   purchaseOrderReceiptItemId String? @map("purchase_order_receipt_item_id") @db.Uuid
+  // HU-07: vincula la salida por uso clínico con la consulta (cita).
+  appointmentId String? @map("appointment_id") @db.Uuid
 
   batch          Batch                 @relation(fields: [batchId], references: [id], onDelete: Restrict)
   user           User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
   purchaseOrderReceiptItem PurchaseOrderReceiptItem? @relation(fields: [purchaseOrderReceiptItemId], references: [id], onDelete: SetNull)
+  appointment              Cita?                     @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
 
   @@index([batchId])
   @@index([batchId, occurredAt])
   @@index([userId])
   @@index([occurredAt])
   @@index([purchaseOrderReceiptItemId])
+  @@index([appointmentId])
   @@map("inventory_movements")
 }
 

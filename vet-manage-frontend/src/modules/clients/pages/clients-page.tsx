@@ -290,7 +290,7 @@ export function ClientsPage() {
           <p>Consulte los clientes registrados y sus mascotas vinculadas.</p>
         </div>
         {canCreate && (
-          <Link className="button button--primary" to="/clients/new">Nuevo cliente</Link>
+          <Link className="button button--primary" to="/clients/new">Registrar cliente</Link>
         )}
       </div>
 

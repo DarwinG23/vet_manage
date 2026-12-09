@@ -16,7 +16,7 @@ const patient = {
   reproductiveStatus: 'STERILIZED' as const,
   color: null,
   status: 'ACTIVE' as const,
-  client: { identification: '0961441234', firstName: 'Ana', lastName: 'Pérez' },
+  client: { identification: '0961441234', firstName: 'Ana', lastName: 'Pérez', status: 'ACTIVE' as const },
   species: { id: 'sp-1', name: 'Canino' },
   breed: { id: 'br-1', name: 'Labrador' },
 };

@@ -278,10 +278,14 @@ describe('PatientsController (e2e)', () => {
       expect(patients).toHaveLength(0);
     });
 
-    it.each(['2024-05-10', '31-02-2024', '01-01-2999'])('rechaza la fecha %s (400)', async (birthDate) => {
+    it.each([
+      ['2024-05-10', 'Fecha de nacimiento inválida'],
+      ['31-02-2024', 'Fecha de nacimiento inválida'],
+      ['01-01-2999', 'La fecha de nacimiento no puede ser posterior a la fecha actual'],
+    ])('rechaza la fecha %s (400) con un mensaje según el error', async (birthDate, message) => {
       const res = await post(validPatient({ birthDate })).expect(400);
 
-      expect(res.body.message).toBe('Fecha de nacimiento inválida');
+      expect(res.body.message).toBe(message);
     });
 
     it.each([{ weightKg: 0 }, { heightCm: -1 }, { weightKg: 'abc' }])('rechaza %j (400)', async (override) => {

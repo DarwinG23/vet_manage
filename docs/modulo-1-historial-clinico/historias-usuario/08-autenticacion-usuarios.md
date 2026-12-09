@@ -1015,4 +1015,13 @@ Entonces el sistema debe denegar el acceso.
 Y debe mostrar el mensaje "No tiene permisos para realizar esta acción".
 ```
 
+#### Escenario 13: Evitar bajas concurrentes duplicadas
+
+```gherkin
+Dado que una cuenta de usuario puede ser dada de baja.
+Cuando dos solicitudes simultáneas intentan dar de baja la misma cuenta.
+Entonces una solicitud debe completar la baja y la otra debe responder con conflicto «409».
+Y la cuenta debe actualizarse y auditarse una sola vez.
+```
+
 ---

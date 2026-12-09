@@ -111,8 +111,13 @@ export class AppointmentsRepository {
           select: { id: true },
         }),
         tx.servicio.findFirst({
-          where: { id: dto.servicioId, estado: true },
-          select: { id: true, duracionMaximaMin: true },
+          where: { id: dto.servicioId },
+          select: {
+            id: true,
+            estado: true,
+            duracionMaximaMin: true,
+            procedure: { select: { isActive: true } },
+          },
         }),
         tx.user.findFirst({
           where: { id: dto.veterinarioId, ...activeVeterinarian(new Date()) },
@@ -123,6 +128,10 @@ export class AppointmentsRepository {
       if (!branch) throw ApiException.badRequest('La sucursal no está activa');
       if (!room) throw ApiException.badRequest('El consultorio no está disponible');
       if (!service) throw ApiException.badRequest('El servicio no está activo');
+      if (service.procedure && !service.procedure.isActive) {
+        throw ApiException.badRequest(APPOINTMENT_MESSAGES.inactiveProcedure);
+      }
+      if (!service.estado) throw ApiException.badRequest('El servicio no está activo');
       if (!veterinarian) throw ApiException.badRequest('El veterinario no está activo');
       if (
         dto.duracionMin < 30 ||

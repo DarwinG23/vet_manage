@@ -44,6 +44,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [endSession]);
 
+  useEffect(() => {
+    if (status !== 'authenticated') return undefined;
+
+    const syncSession = () => {
+      if (document.visibilityState === 'hidden') return;
+      void authApi.me()
+        .then((profile) => {
+          setSession(profile);
+        })
+        .catch(() => undefined);
+    };
+
+    window.addEventListener('focus', syncSession);
+    document.addEventListener('visibilitychange', syncSession);
+    return () => {
+      window.removeEventListener('focus', syncSession);
+      document.removeEventListener('visibilitychange', syncSession);
+    };
+  }, [status]);
+
   const login = useCallback(async (credentials: LoginCredentials) => {
     const result = await authApi.login(credentials);
     startSession(result);

@@ -157,6 +157,15 @@ Cuando selecciona la opción «Cancelar» en la confirmación.
 Entonces el sistema debe cancelar la operación y mantener el estado anterior de la especie.
 ```
 
+#### Escenario 6: Evitar cambios de estado concurrentes duplicados
+
+```gherkin
+Dado que una especie está en un estado que permite la transición solicitada.
+Cuando dos solicitudes simultáneas intentan realizar la misma transición sobre esa especie.
+Entonces una solicitud debe completar el cambio y la otra debe responder con conflicto «409».
+Y el estado debe actualizarse y auditarse una sola vez.
+```
+
 ---
 
 ## HU-16 · Consultar Especie
@@ -379,6 +388,15 @@ Entonces el sistema debe cancelar la operación y conservar el estado anterior d
 Dado que una raza ha sido activada o inactivada.
 Cuando el Veterinario consulta su información en el catálogo.
 Entonces el sistema debe conservar los datos registrados de la raza sin eliminarlos ni modificarlos.
+```
+
+#### Escenario 7: Evitar cambios de estado concurrentes duplicados
+
+```gherkin
+Dado que una raza está en un estado que permite la transición solicitada.
+Cuando dos solicitudes simultáneas intentan realizar la misma transición sobre esa raza.
+Entonces una solicitud debe completar el cambio y la otra debe responder con conflicto «409».
+Y el estado debe actualizarse y auditarse una sola vez.
 ```
 
 ---

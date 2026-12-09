@@ -9,6 +9,8 @@ export type PatientSummary = {
   status: RecordStatus;
   birthDate: Date;
   weightKg: number;
+  // Para ofrecer solo las vacunas de su especie (DEF-S3-47).
+  speciesName: string;
 };
 
 // Consulta de solo lectura para otros módulos (por ejemplo, vacunaciones): no exponen la tabla de pacientes.
@@ -18,6 +20,8 @@ export class FindPatientSummaryService {
 
   async findById(patientId: string): Promise<PatientSummary | null> {
     const patient = await this.patients.findSummary(patientId);
-    return patient ? { ...patient, weightKg: Number(patient.weightKg) } : null;
+    if (!patient) return null;
+    const { species, ...rest } = patient;
+    return { ...rest, weightKg: Number(patient.weightKg), speciesName: species.name };
   }
 }

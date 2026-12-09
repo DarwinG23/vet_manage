@@ -94,7 +94,9 @@ export function DashboardPage() {
           <div className="panel-heading"><div><span className="eyebrow">Acciones</span><h3>Accesos rápidos</h3></div></div>
           <button className="quick-action" type="button"><span>＋</span><div><b>Registrar paciente</b><small>Agrega una nueva mascota</small></div></button>
           <button className="quick-action" type="button"><span>◷</span><div><b>Crear cita</b><small>Organiza la agenda del equipo</small></div></button>
-          <button className="quick-action" type="button"><span>⌁</span><div><b>Buscar historial</b><small>Consulta un registro clínico</small></div></button>
+          {hasPermission('medical-history:read') && (
+            <button className="quick-action" type="button"><span>⌁</span><div><b>Buscar historial</b><small>Consulta un registro clínico</small></div></button>
+          )}
         </article>
       </section>
 

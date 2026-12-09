@@ -24,6 +24,8 @@ model Procedure {
   updatedAt               DateTime          @updatedAt @map("updated_at")
   procedureType           ProcedureType     @relation(fields: [procedureTypeId], references: [id], onDelete: Restrict)
   supplies                ProcedureSupply[]
+  // Servicio de agenda que representa al procedimiento mientras está activo.
+  servicio                Servicio?
 
   @@index([procedureTypeId, isActive])
   @@map("procedures")

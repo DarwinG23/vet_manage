@@ -47,9 +47,20 @@ export class SpeciesRepository {
     });
   }
 
-  // Activa o inactiva la especie (HU-15).
-  async updateStatus(id: string, isActive: boolean, tx?: Prisma.TransactionClient): Promise<Species> {
-    return (tx ?? this.prisma).species.update({ where: { id }, data: { isActive } });
+  // Activa o inactiva solo si el estado sigue siendo el observado por el servicio (HU-15).
+  async updateStatusIfCurrent(
+    id: string,
+    currentIsActive: boolean,
+    isActive: boolean,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Species | null> {
+    const client = tx ?? this.prisma;
+    const result = await client.species.updateMany({
+      where: { id, isActive: currentIsActive },
+      data: { isActive },
+    });
+    if (result.count === 0) return null;
+    return client.species.findUniqueOrThrow({ where: { id } });
   }
 
   async update(

@@ -9,12 +9,23 @@ import { GENDER_LABELS, REPRODUCTIVE_STATUS_LABELS } from '../types';
 type Props = { patient: PatientSearchItem; canCreate: boolean; onClose: () => void };
 const MIN = 10;
 const MAX = 150;
+const FORBIDDEN_SYMBOLS = /["'()#\-<>`]/;
+const LETTERS = /\p{L}/u;
 
-const lenError = (value: string) => {
-  const n = value.trim().length;
-  if (n === 0) return 'Por favor, complete todos los campos obligatorios';
-  if (n < MIN || n > MAX) return 'El campo debe tener entre 10 y 150 caracteres';
+const fieldError = (value: string) => {
+  const normalized = value.trim();
+  if (normalized.length === 0) return 'Por favor, complete todos los campos obligatorios';
+  if (normalized.length < MIN || normalized.length > MAX) return 'El campo debe tener entre 10 y 150 caracteres';
+  if (FORBIDDEN_SYMBOLS.test(normalized)) return 'El antecedente debe contener al menos 10 - 150 caracteres y texto descriptivo válido';
+  if (!LETTERS.test(normalized)) return 'El antecedente debe contener al menos 10 caracteres y texto descriptivo válido';
   return null;
+};
+
+const formatDateTime = (value: string) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
 const statusLabels = { ACTIVE: 'Activo', INACTIVE: 'Inactivo', DEACTIVATED: 'De baja' } as const;
@@ -45,7 +56,7 @@ export function ClinicalHistoryModal({ patient, canCreate, onClose }: Props) {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const errors = { antecedents: lenError(antecedents) ?? undefined, currentStatus: lenError(currentStatus) ?? undefined };
+    const errors = { antecedents: fieldError(antecedents) ?? undefined, currentStatus: fieldError(currentStatus) ?? undefined };
     setFieldErrors(errors);
     if (errors.antecedents || errors.currentStatus) return;
     setSaving(true);
@@ -73,7 +84,7 @@ export function ClinicalHistoryModal({ patient, canCreate, onClose }: Props) {
 
   const submitCorrection = async (event: FormEvent) => {
     event.preventDefault();
-    const errors = { reason: lenError(correctionReason) ?? undefined, correctionAntecedents: lenError(correctionAntecedents) ?? undefined };
+    const errors = { reason: fieldError(correctionReason) ?? undefined, correctionAntecedents: fieldError(correctionAntecedents) ?? undefined };
     setFieldErrors((current) => ({ ...current, ...errors }));
     if (errors.reason || errors.correctionAntecedents) return;
     setSaving(true);
@@ -139,7 +150,7 @@ export function ClinicalHistoryModal({ patient, canCreate, onClose }: Props) {
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 12 }}>
               <div>
                 <h4 style={{ margin: 0 }}>Historia clínica</h4>
-                <p style={{ margin: '4px 0 0', color: '#6b7280' }}>HU-29. HU-30 (atención clínica) se integrará aquí en un flujo futuro.</p>
+                <p style={{ margin: '4px 0 0', color: '#6b7280' }}>Registra y consulta los antecedentes clínicos del paciente.</p>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 {canRegister && !showForm && (
@@ -158,19 +169,19 @@ export function ClinicalHistoryModal({ patient, canCreate, onClose }: Props) {
               <div style={{ display: 'grid', gap: 16 }}>
                 <div className="patient-detail__grid">
                   <div><dt>N° Historia clínica</dt><dd>{history.historyNumber}</dd></div>
-                  <div><dt>Fecha/Hora registro</dt><dd>{new Date(history.createdAt).toLocaleString()}</dd></div>
-                  <div><dt>Usuario registro</dt><dd>{history.createdByUserId}</dd></div>
+                  <div><dt>Fecha/Hora registro</dt><dd>{formatDateTime(history.createdAt)}</dd></div>
+                  <div><dt>Usuario registro</dt><dd>{history.createdByName}</dd></div>
                   <div style={{ gridColumn: '1 / -1' }}><dt>Antecedentes (original)</dt><dd>{history.antecedents}</dd></div>
                   <div style={{ gridColumn: '1 / -1' }}><dt>Estado actual</dt><dd>{history.currentStatus}</dd></div>
                 </div>
                 {history.corrections.length > 0 && (
                   <div style={{ display: 'grid', gap: 10 }}>
                     <h5 style={{ margin: 0 }}>Correcciones registradas</h5>
-                    {history.corrections.map((correction) => (
+                    {history.corrections.map((correction, index) => (
                       <div key={correction.id} className="patient-detail__grid" style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 12 }}>
-                        <div><dt>ID corrección</dt><dd>{correction.id}</dd></div>
-                        <div><dt>Fecha/Hora</dt><dd>{new Date(correction.createdAt).toLocaleString()}</dd></div>
-                        <div><dt>Usuario corrige</dt><dd>{correction.createdByUserId}</dd></div>
+                        <div><dt>Corrección</dt><dd>#{index + 1}</dd></div>
+                        <div><dt>Fecha/Hora</dt><dd>{formatDateTime(correction.createdAt)}</dd></div>
+                        <div><dt>Usuario corrige</dt><dd>{correction.createdByName}</dd></div>
                         <div style={{ gridColumn: '1 / -1' }}><dt>Razón</dt><dd>{correction.reason}</dd></div>
                         <div style={{ gridColumn: '1 / -1' }}><dt>Antecedente corregido</dt><dd>{correction.antecedents}</dd></div>
                       </div>

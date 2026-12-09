@@ -11,6 +11,7 @@ export const INVENTORY_PERMISSIONS = define([
   ['inventory:manage-brands', 'Gestionar marcas'],
   ['inventory:register-entry', 'Registrar entradas de inventario'],
   ['inventory:register-exit', 'Registrar salidas de inventario'],
+  ['inventory:register-clinical-use', 'Registrar salidas por uso clínico'],
   ['inventory:register-sale-return', 'Registrar devoluciones de accesorios'],
   ['inventory:register-write-off', 'Registrar bajas por daño o pérdida'],
   ['inventory:adjust-stock', 'Ajustar existencias'],

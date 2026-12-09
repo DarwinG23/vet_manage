@@ -10,6 +10,7 @@ import type { DeactivateUserDto } from '../dtos/deactivate-user.dto.js';
 export const DEACTIVATE_USER_MESSAGES = {
   userNotFound: 'Usuario no encontrado',
   alreadyDeactivated: 'El usuario ya fue dado de baja',
+  staffRolesAlreadyRemoved: 'Los roles de personal del usuario ya fueron retirados',
   missingReason: 'Ingrese el motivo de la baja',
   reasonTooLong: 'El motivo de la baja no puede superar 500 caracteres',
   selfDeactivation: 'No puede dar de baja su propia cuenta',
@@ -66,7 +67,7 @@ export class DeactivateUserService {
 
       if (!current) throw ApiException.notFound(DEACTIVATE_USER_MESSAGES.userNotFound);
       if (current.status === 'DEACTIVATED') {
-        throw new ApiException(DEACTIVATE_USER_MESSAGES.alreadyDeactivated, 400, [], 'USER_ALREADY_DEACTIVATED');
+        throw new ApiException(DEACTIVATE_USER_MESSAGES.alreadyDeactivated, 409, [], 'USER_ALREADY_DEACTIVATED');
       }
       if (current.id === actorId) {
         throw new ApiException(DEACTIVATE_USER_MESSAGES.selfDeactivation, 400, [], 'USER_SELF_DEACTIVATION');
@@ -94,6 +95,28 @@ export class DeactivateUserService {
           .map((assignment) => ({ name: assignment.role.name, displayName: assignment.role.displayName }))
           .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es'));
 
+        const removedRoles = await tx.userRole.deleteMany({
+          where: { id: { in: staffAssignments.map((assignment) => assignment.id) } },
+        });
+        if (removedRoles.count !== staffAssignments.length) {
+          throw new ApiException(
+            DEACTIVATE_USER_MESSAGES.staffRolesAlreadyRemoved,
+            409,
+            [],
+            'USER_STAFF_ROLES_ALREADY_REMOVED',
+          );
+        }
+
+        if (current.status !== 'ACTIVE') {
+          const statusUpdate = await tx.user.updateMany({
+            where: { id: current.id, status: current.status },
+            data: { status: 'ACTIVE' },
+          });
+          if (statusUpdate.count !== 1) {
+            throw new ApiException('El estado del usuario cambió durante la operación', 409, [], 'USER_STATUS_CONFLICT');
+          }
+        }
+
         await this.audit.record(tx, {
           actorId,
           action: AUDIT_ACTIONS.deactivate,
@@ -107,12 +130,6 @@ export class DeactivateUserService {
           },
         });
 
-        await tx.userRole.deleteMany({
-          where: { id: { in: staffAssignments.map((assignment) => assignment.id) } },
-        });
-        if (current.status !== 'ACTIVE') {
-          await tx.user.update({ where: { id: current.id }, data: { status: 'ACTIVE' } });
-        }
         await tx.userSession.updateMany({
           where: { userId: current.id, revokedAt: null },
           data: { revokedAt: now },
@@ -127,6 +144,14 @@ export class DeactivateUserService {
         };
       }
 
+      const statusUpdate = await tx.user.updateMany({
+        where: { id: current.id, status: current.status },
+        data: { status: 'DEACTIVATED', deactivatedAt: now, deactivationReason: reason },
+      });
+      if (statusUpdate.count !== 1) {
+        throw new ApiException(DEACTIVATE_USER_MESSAGES.alreadyDeactivated, 409, [], 'USER_ALREADY_DEACTIVATED');
+      }
+
       await this.audit.record(tx, {
         actorId,
         action: AUDIT_ACTIONS.deactivate,
@@ -136,10 +161,6 @@ export class DeactivateUserService {
         newValue: { status: 'Dado de baja', reason },
       });
 
-      await tx.user.update({
-        where: { id: current.id },
-        data: { status: 'DEACTIVATED', deactivatedAt: now, deactivationReason: reason },
-      });
       await tx.userSession.updateMany({
         where: { userId: current.id, revokedAt: null },
         data: { revokedAt: now },

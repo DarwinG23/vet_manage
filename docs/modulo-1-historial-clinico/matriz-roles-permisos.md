@@ -51,10 +51,10 @@ Funciones que dependen del rol.
 | -------------------- | ----- | :-----------: | :-----: | :---------: | :-----------------: | :-----------: | :----: | :-------: |
 | Registrar paciente   | HU-07 |       —       |   ✅    |      —      |          —          |      ✅       |   —    |     —     |
 | Actualizar paciente  | HU-08 |       —       |   ✅    |     ✅      |          —          |      ✅       |   —    |     —     |
-| Inactivar paciente   | HU-10 |       —       |   ✅    |      —      |          —          |      ✅       |   —    |     —     |
+| Inactivar paciente   | HU-10 |       —       |   ✅    |     ✅      |          —          |      ✅       |   —    |     —     |
 | Activar paciente     | HU-11 |       —       |   ✅    |      —      |          —          |      ✅       |   —    |     —     |
 | Consultar pacientes  | HU-12 |       —       |   ✅    |     ✅      |         ✅          |      ✅       |   —    |     —     |
-| Dar de baja paciente | HU-09 |       —       |   ✅    |     ✅      |          —          |       —       |   —    |     —     |
+| Dar de baja paciente | HU-09 |       —       |   ✅    |      —      |          —          |       —       |   —    |     —     |
 
 ### 2.4 Especies y razas
 

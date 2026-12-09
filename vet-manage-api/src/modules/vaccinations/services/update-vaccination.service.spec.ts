@@ -14,6 +14,7 @@ const activePatient = {
   status: 'ACTIVE',
   birthDate: new Date(Date.UTC(2024, 4, 10)),
   weightKg: 12.5,
+  speciesName: 'Felino', // admite Rabia y Triple felina
 };
 
 const current = {
@@ -49,6 +50,8 @@ function build(options: { patient?: Record<string, unknown> | null; vaccination?
   const tx = { tag: 'tx' };
   const prisma = { $transaction: vi.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx)) };
   const vaccinations = {
+    lockPatient: vi.fn(async () => undefined),
+    existsDuplicate: vi.fn(async () => false),
     findByIdAndPatient: vi.fn(async () => (options.vaccination === undefined ? current : options.vaccination)),
     update: vi.fn(async (_id: string, data: Record<string, unknown>) => merged(data)),
     createChanges: vi.fn(async () => ({ count: 1 })),
@@ -83,7 +86,7 @@ describe('UpdateVaccinationService (HU-22)', () => {
 
     const result = await ctx.service.update(PATIENT_ID, VACCINATION_ID, valid, 'u-tec');
 
-    expect(ctx.vaccinations.findByIdAndPatient).toHaveBeenCalledWith(VACCINATION_ID, PATIENT_ID);
+    expect(ctx.vaccinations.findByIdAndPatient).toHaveBeenCalledWith(VACCINATION_ID, PATIENT_ID, ctx.tx);
     expect(ctx.vaccinations.update).toHaveBeenCalledWith(
       VACCINATION_ID,
       {
@@ -152,7 +155,7 @@ describe('UpdateVaccinationService (HU-22)', () => {
 
     expect(result.message).toBe('No se detectaron cambios para guardar');
     expect(result.vaccination).toMatchObject({ id: VACCINATION_ID, lot: 'A123' });
-    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+    expect(ctx.vaccinations.lockPatient).toHaveBeenCalledWith(PATIENT_ID, ctx.tx);
     expect(ctx.vaccinations.update).not.toHaveBeenCalled();
     expect(ctx.vaccinations.createChanges).not.toHaveBeenCalled();
     expect(ctx.audit.record).not.toHaveBeenCalled();
@@ -170,6 +173,19 @@ describe('UpdateVaccinationService (HU-22)', () => {
     expect(error).toMatchObject({ statusCode: 404, message: 'Paciente no encontrado' });
   });
 
+  it.each([
+    ['INACTIVE'],
+    ['DEACTIVATED'],
+  ])('rechaza editar una vacunación de paciente %s (CP-509/CP-510)', async (status) => {
+    const ctx = build({ patient: { ...activePatient, status } });
+
+    const error = await rejection(ctx.service.update(PATIENT_ID, VACCINATION_ID, valid, 'u-vet'));
+
+    expect(error).toMatchObject({ statusCode: 409, message: 'Solo se pueden editar vacunaciones de pacientes activos', code: 'VACCINATION_PATIENT_NOT_ACTIVE' });
+    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+    expect(ctx.vaccinations.update).not.toHaveBeenCalled();
+  });
+
   it.each([['applicationDate'], ['vaccineId'], ['lot'], ['dose']])('rechaza sin %s y no escribe (Esc. 3)', async (field) => {
     const ctx = build();
 
@@ -179,18 +195,22 @@ describe('UpdateVaccinationService (HU-22)', () => {
     expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it.each([['03-12-2026'], ['31-02-2026']])('rechaza la fecha de aplicación %s (Esc. 4)', async (applicationDate) => {
+  it.each([['03-12-2026'], ['31-02-2026']])('rechaza la fecha de aplicación %s (Esc. 8)', async (applicationDate) => {
     const error = await rejection(build().service.update(PATIENT_ID, VACCINATION_ID, { ...valid, applicationDate }, 'u-vet'));
 
-    expect(error.statusCode).toBe(400);
-    expect(error.errors).toEqual(['applicationDate']);
+    expect(error).toMatchObject({
+      statusCode: 400,
+      message: 'Las fechas ingresadas no son válidas',
+      errors: ['applicationDate'],
+    });
   });
 
-  it('rechaza una próxima vacuna no posterior (Esc. 5)', async () => {
-    const error = await rejection(build().service.update(PATIENT_ID, VACCINATION_ID, { ...valid, nextDoseDate: '15-05-2026' }, 'u-vet'));
+  it.each([['15-05-2026'], ['14-05-2026']])('rechaza una próxima vacuna no posterior %s (Esc. 8)', async (nextDoseDate) => {
+    const error = await rejection(build().service.update(PATIENT_ID, VACCINATION_ID, { ...valid, nextDoseDate }, 'u-vet'));
 
     expect(error).toMatchObject({
-      message: 'La fecha de la próxima vacuna debe ser posterior a la fecha de aplicación',
+      statusCode: 400,
+      message: 'Las fechas ingresadas no son válidas',
       errors: ['nextDoseDate'],
     });
   });
@@ -221,5 +241,36 @@ describe('UpdateVaccinationService (HU-22)', () => {
     ctx.audit.record.mockRejectedValueOnce(new Error('fallo de auditoría'));
 
     await expect(ctx.service.update(PATIENT_ID, VACCINATION_ID, valid, 'u-vet')).rejects.toThrow('fallo de auditoría');
+  });
+
+  // DEF-S3-47 y DEF-S3-48 también al editar.
+  it('rechaza cambiar a una vacuna de otra especie', async () => {
+    const ctx = build();
+
+    await expect(ctx.service.update(PATIENT_ID, VACCINATION_ID, {
+      applicationDate: '15-05-2026', vaccineId: 'static-parvovirus', lot: 'A123', dose: '1 ml',
+    }, 'u-vet')).rejects.toMatchObject({ statusCode: 400, message: 'La vacuna seleccionada no corresponde a la especie del paciente' });
+    expect(ctx.vaccinations.update).not.toHaveBeenCalled();
+  });
+
+  it('rechaza con 409 una edición que la deja idéntica a otra vacunación del paciente', async () => {
+    const ctx = build();
+    ctx.vaccinations.existsDuplicate.mockResolvedValueOnce(true);
+
+    await expect(ctx.service.update(PATIENT_ID, VACCINATION_ID, {
+      applicationDate: '16-05-2026', vaccineId: 'static-rabia', lot: 'A123', dose: '1 ml',
+    }, 'u-vet')).rejects.toMatchObject({ statusCode: 409, code: 'VACCINATION_DUPLICATE' });
+    expect(ctx.vaccinations.existsDuplicate).toHaveBeenCalledWith(expect.objectContaining({ excludeId: VACCINATION_ID }), ctx.tx);
+    expect(ctx.vaccinations.update).not.toHaveBeenCalled();
+  });
+
+  it('rechaza editar una vacunación anulada (Esc. 10)', async () => {
+    const ctx = build({ vaccination: { ...current, status: 'VOIDED', voidReason: 'Registro duplicado' } });
+
+    const error = await rejection(ctx.service.update(PATIENT_ID, VACCINATION_ID, valid, 'u-vet'));
+
+    expect(error).toMatchObject({ statusCode: 409, message: 'No es posible editar una vacunación anulada', code: 'VACCINATION_VOIDED' });
+    expect(ctx.vaccinations.lockPatient).toHaveBeenCalledWith(PATIENT_ID, ctx.tx);
+    expect(ctx.vaccinations.update).not.toHaveBeenCalled();
   });
 });

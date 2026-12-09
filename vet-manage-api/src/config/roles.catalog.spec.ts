@@ -85,3 +85,10 @@ describe('RBAC de ajuste manual de existencias (HU-11)', () => {
     }
   });
 });
+
+describe('RBAC de salidas por uso clínico (HU-07)', () => {
+  it('solo concede inventory:register-clinical-use al Veterinario y al Superadministrador', () => {
+    const granted = ROLES.filter(({ permissions }) => permissions.includes('inventory:register-clinical-use'));
+    expect(granted.map(({ name }) => name).sort()).toEqual(['superadmin', 'veterinarian']);
+  });
+});
