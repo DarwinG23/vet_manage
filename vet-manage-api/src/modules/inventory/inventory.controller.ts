@@ -5,7 +5,7 @@ import { RequirePermissions } from '../identity/decorators/require-permissions.d
 import type { AuthenticatedRequest } from '../identity/types/authenticated-request.js';
 import { AdjustBatchStockDto } from './dtos/adjust-batch-stock.dto.js';
 import { CreateCatalogItemDto } from './dtos/create-catalog-item.dto.js';
-import { CreateProductDto } from './dtos/create-product.dto.js';
+import { CreateProductDto, UpdateProductDto } from './dtos/create-product.dto.js';
 import { ListProductsQueryDto } from './dtos/list-products-query.dto.js';
 import { RegisterBatchEntryDto } from './dtos/register-batch-entry.dto.js';
 import { UpdateCategoryVatDto } from './dtos/update-category-vat.dto.js';
@@ -122,7 +122,7 @@ export class InventoryController {
 
   @Patch('products/:id')
   @RequirePermissions('inventory:manage-products')
-  async updateProduct(@Param('id') id: string, @Body() input: CreateProductDto) {
+  async updateProduct(@Param('id') id: string, @Body() input: UpdateProductDto) {
     return success(await this.inventoryService.updateProduct(id, input), 'Producto actualizado correctamente');
   }
 

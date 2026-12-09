@@ -44,6 +44,7 @@ describe('inventoryApi.getProduct (HU-20)', () => {
 
   it('requests the existing detail endpoint and returns the unwrapped product inventory contract', async () => {
     const detail: ProductDetail = {
+      updatedAt: '2026-11-19T00:00:00.000Z',
       id: 'product-1',
       code: 'PR-001',
       name: 'Alimento para perro',

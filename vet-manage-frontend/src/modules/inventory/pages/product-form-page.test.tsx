@@ -31,6 +31,7 @@ const product: ProductDetail = {
   category: { id: 'category-1', name: 'Alimentos' },
   brand: { id: 'brand-1', name: 'Dog Chow' },
   createdAt: '2026-11-19T00:00:00.000Z',
+  updatedAt: '2026-11-19T00:00:00.000Z',
   batches: [],
 };
 
@@ -54,6 +55,20 @@ async function loadProduct(overrides: Partial<ProductDetail> = {}) {
   renderPage();
   await screen.findByDisplayValue(product.code);
 }
+
+describe('ProductFormPage edición (HU-09)', () => {
+  it('explica el límite de dos decimales antes de enviar un precio inválido', async () => {
+    const user = userEvent.setup();
+    await loadProduct();
+    const price = screen.getByRole('spinbutton');
+    await user.clear(price);
+    await user.type(price, '10.001');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    expect(await screen.findByText('El precio unitario debe ser un número con hasta dos decimales')).toBeInTheDocument();
+    expect(inventoryApi.updateProduct).not.toHaveBeenCalled();
+  });
+});
 
 describe('ProductFormPage stock mínimo (HU-03)', () => {
   beforeEach(() => {

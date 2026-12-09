@@ -15,6 +15,7 @@ vi.mock('../services/inventory-api', () => ({ inventoryApi: {
 } }));
 
 const product: ProductDetail = {
+  updatedAt: '2026-11-19T00:00:00.000Z',
   id: 'product-1', code: 'PR-001', name: 'Alimento para perro', description: 'Alimento de prueba',
   unitPrice: '10', stock: 20, minimumStock: null,
   category: { id: 'category-1', name: 'Alimentos' }, brand: { id: 'brand-1', name: 'Prueba' }, createdAt: '2026-11-26',

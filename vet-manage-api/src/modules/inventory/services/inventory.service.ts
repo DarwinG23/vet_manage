@@ -4,7 +4,7 @@ import { ApiException } from '../../../common/errors/api-exception.js';
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service.js';
 import { CreateCatalogItemDto } from '../dtos/create-catalog-item.dto.js';
 import { CatalogReferenceDto } from '../dtos/catalog-reference.dto.js';
-import { CreateProductDto } from '../dtos/create-product.dto.js';
+import { CreateProductDto, UpdateProductDto } from '../dtos/create-product.dto.js';
 import { RegisterBatchEntryDto } from '../dtos/register-batch-entry.dto.js';
 import { CATEGORY_VAT_RATE_PATTERN } from '../dtos/update-category-vat.dto.js';
 import { validateBatchEntryInput } from './batch-entry-input.service.js';
@@ -401,7 +401,7 @@ export class InventoryService {
     }
   }
 
-  async updateProduct(id: string, input: CreateProductDto) {
+  async updateProduct(id: string, input: UpdateProductDto) {
     const validation = validateProductInput(input);
     if (!validation.valid) {
       throw ApiException.badRequest('Revisa los campos del producto', Object.values(validation.errors));
@@ -413,7 +413,7 @@ export class InventoryService {
         const brandId = await this.resolveCatalogReference(tx, 'brand', input.brand);
 
         return tx.product.update({
-          where: { id },
+          where: { id, updatedAt: input.expectedUpdatedAt },
           data: {
             code: input.code.trim(),
             name: input.name.trim(),
@@ -428,7 +428,13 @@ export class InventoryService {
 
       return this.serializeProduct(product);
     } catch (error) {
-      if (this.isNotFoundError(error)) throw ApiException.notFound('Producto no encontrado');
+      if (this.isNotFoundError(error)) {
+        if (input.expectedUpdatedAt && error instanceof Object && 'code' in error && error.code === 'P2025') {
+          const existing = await this.prisma.product.findUnique({ where: { id }, select: { id: true } });
+          if (existing) throw ApiException.conflict('El producto cambió desde que lo abriste. Recarga la página antes de guardar.');
+        }
+        throw ApiException.notFound('Producto no encontrado');
+      }
       if (this.isUniqueConstraintError(error, ['products_code_key', 'code'])) {
         throw ApiException.conflict('El código del producto ya está registrado');
       }
