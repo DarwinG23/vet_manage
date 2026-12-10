@@ -62,16 +62,17 @@ function createPrismaMock() {
       findFirst: vi.fn().mockResolvedValue({ id: 'brand-1', name: 'Dog Chow' }),
       update: vi.fn().mockResolvedValue({ id: 'brand-1', name: 'Royal Canin', description: null }),
     },
+    $queryRaw: vi.fn().mockResolvedValue([{ code: 'PR-001' }]),
     product: {
       findFirst: transactionProductFindFirst,
       create: vi.fn().mockResolvedValue({
         id: 'product-1', code: 'PR-001', name: 'Producto', description: null,
-        unitPrice: new Prisma.Decimal('25.50'), category: { id: 'category-1', name: 'Alimentos' },
+        unitPrice: new Prisma.Decimal('25.50'), minimumStock: null, category: { id: 'category-1', name: 'Alimentos' },
         brand: { id: 'brand-1', name: 'Dog Chow' }, createdAt: new Date('2026-01-01'),
       }),
       update: vi.fn().mockResolvedValue({
         id: 'product-1', code: 'PR-001', name: 'Producto actualizado', description: null,
-        unitPrice: new Prisma.Decimal('30.00'), category: { id: 'category-1', name: 'Alimentos' },
+        unitPrice: new Prisma.Decimal('30.00'), minimumStock: null, category: { id: 'category-1', name: 'Alimentos' },
         brand: { id: 'brand-1', name: 'Dog Chow' }, createdAt: new Date('2026-01-01'),
       }),
     },
@@ -81,10 +82,16 @@ function createPrismaMock() {
     prisma: {
       $transaction: vi.fn((callback) => callback(tx)),
       category: {
+        create: vi.fn().mockImplementation(async ({ data }: { data: { name: string; description: string | null } }) => ({
+          id: 'category-2', ...data, vatRate: null,
+        })),
         findUnique: vi.fn().mockResolvedValue({ id: 'category-1', name: 'Alimentos', isActive: true }),
         update: vi.fn().mockResolvedValue({ id: 'category-1', name: 'Nutrición', description: 'Nueva' }),
       },
       marca: {
+        create: vi.fn().mockImplementation(async ({ data }: { data: { name: string; description: string | null } }) => ({
+          id: 'brand-2', ...data,
+        })),
         findUnique: vi.fn().mockResolvedValue({ id: 'brand-1', name: 'Dog Chow', isActive: true }),
         update: vi.fn().mockResolvedValue({ id: 'brand-1', name: 'Royal Canin', description: null }),
       },
@@ -453,18 +460,148 @@ describe('InventoryService', () => {
     ]);
   });
 
-  it('creates category and brand inline in the product transaction', async () => {
+  it('uses existing category and brand identifiers when creating a product', async () => {
     const { prisma, tx } = createPrismaMock();
     const service = new InventoryService(prisma as never);
 
     const result = await service.createProduct({
-      code: 'PR-001', name: 'Producto', description: 'Descripción del producto', unitPrice: 25.5,
-      category: { name: 'Alimentos' }, brand: { name: 'Dog Chow' },
+      name: 'Producto', description: 'Descripción del producto', unitPrice: 25.5,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
     });
 
     expect(result.unitPrice).toBe('25.5');
-    expect(tx.category.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { name: 'Alimentos' } }));
-    expect(tx.marca.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { name: 'Dog Chow' } }));
+    expect(tx.category.findFirst).toHaveBeenCalledWith({ where: { id: 'category-1', isActive: true } });
+    expect(tx.marca.findFirst).toHaveBeenCalledWith({ where: { id: 'brand-1', isActive: true } });
+    expect(tx.category.upsert).not.toHaveBeenCalled();
+    expect(tx.marca.upsert).not.toHaveBeenCalled();
+  });
+
+  it('does not auto-create catalog entries from names supplied in a product request', async () => {
+    const { prisma, tx } = createPrismaMock();
+    const service = new InventoryService(prisma as never);
+
+    await expect(service.createProduct({
+      name: 'Producto', description: 'Descripción', unitPrice: 25.5,
+      category: { name: 'Opción no registrada' }, brand: { name: 'Marca no registrada' },
+    } as never)).rejects.toMatchObject({ statusCode: 400 });
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.category.upsert).not.toHaveBeenCalled();
+    expect(tx.marca.upsert).not.toHaveBeenCalled();
+    expect(tx.product.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['category', 'brand'] as const)('rejects an inactive or missing %s id instead of persisting a product', async (type) => {
+    const { prisma, tx } = createPrismaMock();
+    if (type === 'category') tx.category.findFirst.mockResolvedValueOnce(null as never);
+    else tx.marca.findFirst.mockResolvedValueOnce(null as never);
+    const service = new InventoryService(prisma as never);
+
+    await expect(service.createProduct({
+      name: 'Producto', unitPrice: 25.5,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    })).rejects.toMatchObject({ statusCode: 400, message: `La ${type === 'category' ? 'categoría' : 'marca'} seleccionada no existe` });
+    expect(tx.product.create).not.toHaveBeenCalled();
+  });
+
+  it('generates the product code in the transaction and stores the optional stock minimum', async () => {
+    const { prisma, tx } = createPrismaMock();
+    tx.$queryRaw.mockResolvedValueOnce([{ code: 'PR-042' }]);
+    tx.product.create.mockResolvedValueOnce({
+      id: 'product-1', code: 'PR-042', name: 'Producto', description: 'Descripción del producto',
+      unitPrice: new Prisma.Decimal('25.50'), stock: 0, minimumStock: 10,
+      category: { id: 'category-1', name: 'Alimentos' },
+      brand: { id: 'brand-1', name: 'Dog Chow' }, createdAt: new Date('2026-01-01'),
+    });
+    const service = new InventoryService(prisma as never);
+
+    const result = await service.createProduct({
+      name: 'Producto', description: 'Descripción del producto', unitPrice: 25.5,
+      minimumStock: 10,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    });
+
+    expect(tx.$queryRaw).toHaveBeenCalledOnce();
+    expect(tx.product.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ code: 'PR-042', minimumStock: 10 }),
+    }));
+    expect(result).toMatchObject({ code: 'PR-042', minimumStock: 10 });
+  });
+
+  it('generates a code when omitted and keeps minimumStock unconfigured when omitted', async () => {
+    const { prisma, tx } = createPrismaMock();
+    tx.$queryRaw.mockResolvedValueOnce([{ code: 'PR-043' }]);
+    tx.product.create.mockResolvedValueOnce({
+      id: 'product-1', code: 'PR-043', name: 'Producto', description: 'Descripción del producto',
+      unitPrice: new Prisma.Decimal('25.50'), stock: 0, minimumStock: null,
+      category: { id: 'category-1', name: 'Alimentos' },
+      brand: { id: 'brand-1', name: 'Dog Chow' }, createdAt: new Date('2026-01-01'),
+    });
+    const service = new InventoryService(prisma as never);
+
+    const result = await service.createProduct({
+      name: 'Producto', description: 'Descripción del producto', unitPrice: 25.5,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    });
+
+    expect(tx.product.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.not.objectContaining({ minimumStock: expect.anything() }),
+    }));
+    expect(result).toMatchObject({ code: 'PR-043', minimumStock: null });
+  });
+
+  it('allows a zero minimum stock when creating a product', async () => {
+    const { prisma, tx } = createPrismaMock();
+    tx.$queryRaw.mockResolvedValueOnce([{ code: 'PR-044' }]);
+    tx.product.create.mockResolvedValueOnce({
+      id: 'product-1', code: 'PR-044', name: 'Producto', description: 'Descripción del producto',
+      unitPrice: new Prisma.Decimal('25.50'), stock: 0, minimumStock: 0,
+      category: { id: 'category-1', name: 'Alimentos' },
+      brand: { id: 'brand-1', name: 'Dog Chow' }, createdAt: new Date('2026-01-01'),
+    });
+    const service = new InventoryService(prisma as never);
+
+    const result = await service.createProduct({
+      name: 'Producto', description: 'Descripción del producto', unitPrice: 25.5,
+      minimumStock: 0,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    });
+
+    expect(tx.product.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ code: 'PR-044', minimumStock: 0 }),
+    }));
+    expect(result.minimumStock).toBe(0);
+  });
+
+  it.each([-1, 1.5, 'abc'])('rejects invalid initial minimum stock %s without creating a product', async (minimumStock) => {
+    const { prisma, tx } = createPrismaMock();
+    const service = new InventoryService(prisma as never);
+
+    await expect(service.createProduct({
+      name: 'Producto', description: 'Descripción del producto', unitPrice: 25.5,
+      minimumStock,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    })).rejects.toMatchObject({ statusCode: 400 });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.product.create).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [0, 'El precio unitario debe ser mayor que cero'],
+    [-5, 'El precio unitario debe ser mayor que cero'],
+    [10.999, 'El precio unitario debe tener como máximo dos decimales'],
+    [10_000_000_000, 'El precio unitario excede el máximo de 9999999999.99'],
+  ])('rejects invalid product price %s with a precise server message', async (unitPrice, message) => {
+    const { prisma, tx } = createPrismaMock();
+    const service = new InventoryService(prisma as never);
+
+    await expect(service.createProduct({
+      name: 'Producto', description: 'Descripción del producto', unitPrice,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    })).rejects.toMatchObject({ statusCode: 400, message });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.product.create).not.toHaveBeenCalled();
   });
 
   it('translates a duplicate product code into a conflict', async () => {
@@ -477,8 +614,8 @@ describe('InventoryService', () => {
     const service = new InventoryService(prisma as never);
 
     await expect(service.createProduct({
-      code: 'PR-001', name: 'Producto', description: 'Descripción del producto', unitPrice: 25.5,
-      category: { name: 'Alimentos' }, brand: { name: 'Dog Chow' },
+      name: 'Producto', description: 'Descripción del producto', unitPrice: 25.5,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
     })).rejects.toMatchObject({
       statusCode: 409,
       message: 'El código del producto ya está registrado',
@@ -496,6 +633,60 @@ describe('InventoryService', () => {
       where: { id: 'category-1' },
       data: { name: 'Nutrición', description: 'Nueva' },
     }));
+  });
+
+  it.each(['category', 'brand'] as const)('creates a trimmed %s name only when it contains 2 to 100 characters', async (type) => {
+    const { prisma } = createPrismaMock();
+    const service = new InventoryService(prisma as never);
+    const input = { name: '  Nombre válido  ' };
+
+    const created = type === 'category'
+      ? await service.createCategory(input)
+      : await service.createBrand(input);
+
+    expect(created.name).toBe('Nombre válido');
+    expect(type === 'category' ? prisma.category.create : prisma.marca.create)
+      .toHaveBeenCalledWith({ data: { name: 'Nombre válido', description: null } });
+  });
+
+  it.each(['category', 'brand'] as const)('rejects a whitespace-only %s name before persistence', async (type) => {
+    const { prisma } = createPrismaMock();
+    const service = new InventoryService(prisma as never);
+
+    await expect(type === 'category'
+      ? service.createCategory({ name: '   ' })
+      : service.createBrand({ name: '   ' })).rejects.toMatchObject({ statusCode: 400 });
+    expect(prisma.category.create).not.toHaveBeenCalled();
+    expect(prisma.marca.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects catalog names below 2 or above 100 trimmed characters for both catalogs', async () => {
+    for (const type of ['category', 'brand'] as const) {
+      for (const name of ['A', 'x'.repeat(101)]) {
+        const { prisma } = createPrismaMock();
+        const service = new InventoryService(prisma as never);
+        await expect(type === 'category'
+          ? service.createCategory({ name })
+          : service.createBrand({ name })).rejects.toMatchObject({ statusCode: 400 });
+        expect(prisma.category.create).not.toHaveBeenCalled();
+        expect(prisma.marca.create).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it.each(['category', 'brand'] as const)('keeps the unique-name conflict behavior for a duplicate %s', async (type) => {
+    const { prisma } = createPrismaMock();
+    const duplicate = { code: 'P2002', meta: { target: ['name'] } };
+    if (type === 'category') prisma.category.create.mockRejectedValue(duplicate);
+    else prisma.marca.create.mockRejectedValue(duplicate);
+    const service = new InventoryService(prisma as never);
+
+    await expect(type === 'category'
+      ? service.createCategory({ name: 'Alimentos' })
+      : service.createBrand({ name: 'Dog Chow' })).rejects.toMatchObject({
+      statusCode: 409,
+      message: type === 'category' ? 'La categoría ya está registrada' : 'La marca ya está registrada',
+    });
   });
 
   it('translates a duplicate brand name into a conflict', async () => {
@@ -667,15 +858,104 @@ describe('InventoryService', () => {
     const service = new InventoryService(prisma as never);
 
     const result = await service.updateProduct('product-1', {
-      code: 'PR-001', name: 'Producto actualizado', description: 'Descripción actualizada', unitPrice: 30,
+      name: 'Producto actualizado', description: 'Descripción actualizada', unitPrice: 30,
       category: { id: 'category-1' }, brand: { id: 'brand-1' },
     });
 
     expect(result.unitPrice).toBe('30');
     expect(tx.product.update).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'product-1' },
-      data: expect.objectContaining({ code: 'PR-001', name: 'Producto actualizado', description: 'Descripción actualizada' }),
+      data: expect.objectContaining({ name: 'Producto actualizado', description: 'Descripción actualizada' }),
     }));
+    expect(tx.product.update.mock.calls[0][0].data).not.toHaveProperty('code');
+    expect(result.code).toBe('PR-001');
+  });
+
+  it('saves general product fields and minimumStock in the same transaction', async () => {
+    const { prisma, tx } = createPrismaMock();
+    tx.product.update.mockResolvedValueOnce({
+      id: 'product-1', code: 'PR-001', name: 'Producto actualizado', description: 'Descripción actualizada',
+      unitPrice: new Prisma.Decimal('30.00'), stock: 10, minimumStock: 15,
+      category: { id: 'category-1', name: 'Alimentos' },
+      brand: { id: 'brand-1', name: 'Dog Chow' }, createdAt: new Date('2026-01-01'),
+    });
+    const service = new InventoryService(prisma as never);
+
+    const result = await service.updateProduct('product-1', {
+      name: 'Producto actualizado', description: 'Descripción actualizada', unitPrice: 30,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' }, minimumStock: 15,
+    });
+
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(tx.product.update).toHaveBeenCalledOnce();
+    expect(tx.product.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'product-1' },
+      data: expect.objectContaining({
+        name: 'Producto actualizado',
+        unitPrice: new Prisma.Decimal('30'),
+        minimumStock: 15,
+      }),
+    }));
+    expect(result).toMatchObject({ unitPrice: '30', minimumStock: 15 });
+  });
+
+  it.each([-1, 1.5, 'abc'])('rejects invalid minimumStock %s in a combined product update before persistence', async (minimumStock) => {
+    const { prisma, tx } = createPrismaMock();
+    const service = new InventoryService(prisma as never);
+
+    await expect(service.updateProduct('product-1', {
+      name: 'Producto', description: 'Descripción', unitPrice: 25.5,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' }, minimumStock,
+    })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'El stock mínimo debe ser un número entero mayor o igual a cero',
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.product.update).not.toHaveBeenCalled();
+  });
+
+  it('updates product fields and minimumStock with one transactional product update', async () => {
+    const { prisma, tx } = createPrismaMock();
+    tx.product.update.mockResolvedValueOnce({
+      id: 'product-1', code: 'PR-001', name: 'Producto actualizado', description: 'Descripción actualizada',
+      unitPrice: new Prisma.Decimal('30.00'), stock: 10, minimumStock: 15,
+      category: { id: 'category-1', name: 'Alimentos' },
+      brand: { id: 'brand-1', name: 'Dog Chow' }, createdAt: new Date('2026-01-01'),
+    });
+    const service = new InventoryService(prisma as never);
+
+    const result = await service.updateProduct('product-1', {
+      name: 'Producto actualizado', description: 'Descripción actualizada', unitPrice: 30,
+      minimumStock: 15,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    });
+
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(tx.product.update).toHaveBeenCalledOnce();
+    expect(tx.product.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'product-1' },
+      data: expect.objectContaining({
+        name: 'Producto actualizado', unitPrice: new Prisma.Decimal('30'), minimumStock: 15,
+      }),
+    }));
+    expect(result).toMatchObject({ unitPrice: '30', minimumStock: 15 });
+  });
+
+  it.each([-1, 1.5, 'abc'])('rejects invalid minimum stock %s in a product update before opening a transaction', async (minimumStock) => {
+    const { prisma, tx } = createPrismaMock();
+    const service = new InventoryService(prisma as never);
+
+    await expect(service.updateProduct('product-1', {
+      name: 'Producto', description: 'Descripción', unitPrice: 25.5,
+      minimumStock,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'El stock mínimo debe ser un número entero mayor o igual a cero',
+    });
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.product.update).not.toHaveBeenCalled();
   });
 
   it('rejects a non-positive price when updating a product', async () => {
@@ -683,21 +963,41 @@ describe('InventoryService', () => {
     const service = new InventoryService(prisma as never);
 
     await expect(service.updateProduct('product-1', {
-      code: 'PR-001', name: 'Producto', description: 'Descripción del producto', unitPrice: 0,
+      name: 'Producto', description: 'Descripción del producto', unitPrice: 0,
       category: { id: 'category-1' }, brand: { id: 'brand-1' },
-    })).rejects.toMatchObject({ statusCode: 400, message: 'Revisa los campos del producto' });
+    })).rejects.toMatchObject({ statusCode: 400, message: 'El precio unitario debe ser mayor que cero' });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('rejects an empty description before creating a product', async () => {
-    const { prisma } = createPrismaMock();
+  it.each([
+    [0, 'El precio unitario debe ser mayor que cero'],
+    [-5, 'El precio unitario debe ser mayor que cero'],
+    [10.999, 'El precio unitario debe tener como máximo dos decimales'],
+    [10_000_000_000, 'El precio unitario excede el máximo de 9999999999.99'],
+  ])('rejects create price %s with the server validation message', async (unitPrice, message) => {
+    const { prisma, tx } = createPrismaMock();
     const service = new InventoryService(prisma as never);
 
     await expect(service.createProduct({
-      code: 'PR-001', name: 'Producto', description: ' ', unitPrice: 20,
+      name: 'Producto', description: 'Descripción del producto', unitPrice,
       category: { id: 'category-1' }, brand: { id: 'brand-1' },
-    })).rejects.toMatchObject({ statusCode: 400, message: 'Revisa los campos del producto' });
+    })).rejects.toMatchObject({ statusCode: 400, message });
+
     expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.product.create).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('persists an empty optional description as null', async () => {
+    const { prisma, tx } = createPrismaMock();
+    const service = new InventoryService(prisma as never);
+
+    await service.createProduct({
+      name: 'Producto', description: ' ', unitPrice: 20,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    });
+    expect(tx.product.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ description: null }) }));
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
   });
 
   it('returns not found when updating a missing product', async () => {
@@ -706,7 +1006,7 @@ describe('InventoryService', () => {
     const service = new InventoryService(prisma as never);
 
     await expect(service.updateProduct('missing', {
-      code: 'PR-001', name: 'Producto', description: 'Descripción del producto', unitPrice: 20,
+      name: 'Producto', description: 'Descripción del producto', unitPrice: 20,
       category: { id: 'category-1' }, brand: { id: 'brand-1' },
     })).rejects.toMatchObject({ statusCode: 404, message: 'Producto no encontrado' });
   });
@@ -806,6 +1106,21 @@ describe('InventoryService', () => {
         code: 'L-2026-001', expirationDate: '2027-10-23', initialQuantity: 50, availableQuantity: 50,
       });
       expect(result.product.stock).toBe(50);
+    });
+
+    it('keeps lot availability and product stock consistent for an 8-unit entry from zero', async () => {
+      const { prisma, tx } = createBatchMock();
+      tx.product.update.mockResolvedValue({ id: PRODUCT_ID, code: 'PR-001', name: 'Alimento para perro', stock: 8 });
+      const service = new InventoryService(prisma as never);
+
+      const result = await service.registerBatchEntry({ ...entry, initialQuantity: 8 });
+
+      expect(result.batch).toMatchObject({ initialQuantity: 8, availableQuantity: 8 });
+      expect(result.product.stock).toBe(8);
+      expect(tx.product.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: { stock: { increment: 8 } },
+      }));
+      expect(prisma.$transaction).toHaveBeenCalledOnce();
     });
 
     it('rejects invalid data without opening a transaction', async () => {
