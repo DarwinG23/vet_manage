@@ -38,6 +38,7 @@ export type ProductBatch = {
 
 // El endpoint de detalle incluye la relación de lotes; el listado no la carga.
 export type ProductDetail = Product & {
+  updatedAt: string;
   batches: ProductBatch[];
 };
 

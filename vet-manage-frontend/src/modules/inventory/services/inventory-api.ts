@@ -67,8 +67,10 @@ export const inventoryApi = {
   createProduct(draft: ProductCreateDraft) {
     return postJson<Product, ProductCreateDraft>('/inventory/products', draft);
   },
-  updateProduct(id: string, draft: ProductDraft) {
-    return patchJson<Product, ProductDraft>(`/inventory/products/${id}`, draft);
+  updateProduct(id: string, draft: ProductDraft, expectedUpdatedAt: string) {
+    return patchJson<Product, ProductDraft & { expectedUpdatedAt: string }>(
+      `/inventory/products/${id}`, { ...draft, expectedUpdatedAt },
+    );
   },
   // HU-03: configura o actualiza solo el stock mínimo del producto.
   updateProductMinimumStock(id: string, minimumStock: number) {

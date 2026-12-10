@@ -111,6 +111,7 @@ describe('InventoryController RBAC (HU-01)', () => {
     const input = {
       name: 'Producto', description: 'Descripción', unitPrice: 10,
       minimumStock: 0, category: { id: 'category-1' }, brand: { id: 'brand-1' },
+      expectedUpdatedAt: '2026-11-19T00:00:00.000Z',
     };
 
     await expect(controller.updateProduct('product-1', input as never)).resolves.toMatchObject({

@@ -44,6 +44,7 @@ describe('inventoryApi.getProduct (HU-20)', () => {
 
   it('requests the existing detail endpoint and returns the unwrapped product inventory contract', async () => {
     const detail: ProductDetail = {
+      updatedAt: '2026-11-19T00:00:00.000Z',
       id: 'product-1',
       code: 'PR-001',
       name: 'Alimento para perro',
@@ -154,9 +155,10 @@ describe('inventoryApi product contracts (HU-01, HU-09, DEF-009, DEF-010)', () =
       minimumStock: 15,
     };
 
-    inventoryApi.updateProduct('product-1', draft);
+    const expectedUpdatedAt = '2026-11-19T00:00:00.000Z';
+    inventoryApi.updateProduct('product-1', draft, expectedUpdatedAt);
 
-    expect(patchJson).toHaveBeenCalledWith('/inventory/products/product-1', draft);
+    expect(patchJson).toHaveBeenCalledWith('/inventory/products/product-1', { ...draft, expectedUpdatedAt });
     expect(draft).not.toHaveProperty('code');
   });
 });

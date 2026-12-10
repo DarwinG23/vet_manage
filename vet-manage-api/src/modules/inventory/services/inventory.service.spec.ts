@@ -3,6 +3,8 @@ import { Prisma } from '../../../generated/prisma/client.js';
 import { ApiException } from '../../../common/errors/api-exception.js';
 import { InventoryService } from './inventory.service.js';
 
+const PRODUCT_VERSION = '2026-11-19T00:00:00.000Z';
+
 function createCategoryVatPrismaMock(initial: Array<{
   id: string;
   name: string;
@@ -98,6 +100,7 @@ function createPrismaMock() {
       product: {
         findMany: vi.fn().mockResolvedValue([]),
         findFirst: productFindFirst,
+        findUnique: vi.fn().mockResolvedValue(null),
       },
     },
     batch: {
@@ -860,15 +863,27 @@ describe('InventoryService', () => {
     const result = await service.updateProduct('product-1', {
       name: 'Producto actualizado', description: 'Descripción actualizada', unitPrice: 30,
       category: { id: 'category-1' }, brand: { id: 'brand-1' },
+      expectedUpdatedAt: PRODUCT_VERSION,
     });
 
     expect(result.unitPrice).toBe('30');
     expect(tx.product.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'product-1' },
+      where: { id: 'product-1', updatedAt: PRODUCT_VERSION },
       data: expect.objectContaining({ name: 'Producto actualizado', description: 'Descripción actualizada' }),
     }));
     expect(tx.product.update.mock.calls[0][0].data).not.toHaveProperty('code');
     expect(result.code).toBe('PR-001');
+  });
+
+  it('requires a product version before opening an update transaction', async () => {
+    const { prisma } = createPrismaMock();
+    const service = new InventoryService(prisma as never);
+
+    await expect(service.updateProduct('product-1', {
+      name: 'Producto', description: 'Descripción', unitPrice: 20,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    })).rejects.toMatchObject({ statusCode: 400, message: 'La versión del producto es obligatoria' });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('saves general product fields and minimumStock in the same transaction', async () => {
@@ -884,12 +899,13 @@ describe('InventoryService', () => {
     const result = await service.updateProduct('product-1', {
       name: 'Producto actualizado', description: 'Descripción actualizada', unitPrice: 30,
       category: { id: 'category-1' }, brand: { id: 'brand-1' }, minimumStock: 15,
+      expectedUpdatedAt: PRODUCT_VERSION,
     });
 
     expect(prisma.$transaction).toHaveBeenCalledOnce();
     expect(tx.product.update).toHaveBeenCalledOnce();
     expect(tx.product.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'product-1' },
+      where: { id: 'product-1', updatedAt: PRODUCT_VERSION },
       data: expect.objectContaining({
         name: 'Producto actualizado',
         unitPrice: new Prisma.Decimal('30'),
@@ -906,6 +922,7 @@ describe('InventoryService', () => {
     await expect(service.updateProduct('product-1', {
       name: 'Producto', description: 'Descripción', unitPrice: 25.5,
       category: { id: 'category-1' }, brand: { id: 'brand-1' }, minimumStock,
+      expectedUpdatedAt: PRODUCT_VERSION,
     })).rejects.toMatchObject({
       statusCode: 400,
       message: 'El stock mínimo debe ser un número entero mayor o igual a cero',
@@ -928,12 +945,13 @@ describe('InventoryService', () => {
       name: 'Producto actualizado', description: 'Descripción actualizada', unitPrice: 30,
       minimumStock: 15,
       category: { id: 'category-1' }, brand: { id: 'brand-1' },
+      expectedUpdatedAt: PRODUCT_VERSION,
     });
 
     expect(prisma.$transaction).toHaveBeenCalledOnce();
     expect(tx.product.update).toHaveBeenCalledOnce();
     expect(tx.product.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'product-1' },
+      where: { id: 'product-1', updatedAt: PRODUCT_VERSION },
       data: expect.objectContaining({
         name: 'Producto actualizado', unitPrice: new Prisma.Decimal('30'), minimumStock: 15,
       }),
@@ -949,6 +967,7 @@ describe('InventoryService', () => {
       name: 'Producto', description: 'Descripción', unitPrice: 25.5,
       minimumStock,
       category: { id: 'category-1' }, brand: { id: 'brand-1' },
+      expectedUpdatedAt: PRODUCT_VERSION,
     })).rejects.toMatchObject({
       statusCode: 400,
       message: 'El stock mínimo debe ser un número entero mayor o igual a cero',
@@ -958,6 +977,23 @@ describe('InventoryService', () => {
     expect(tx.product.update).not.toHaveBeenCalled();
   });
 
+  it('rechaza la edición si otra sesión ya cambió la versión del producto', async () => {
+    const { prisma, tx } = createPrismaMock();
+    tx.product.update.mockRejectedValue({ code: 'P2025' });
+    const service = new InventoryService({
+      ...prisma, product: { ...prisma.product, findUnique: vi.fn().mockResolvedValue({ id: 'product-1' }) },
+    } as never);
+    const expectedUpdatedAt = '2026-11-19T00:00:00.000Z';
+
+    await expect(service.updateProduct('product-1', {
+      name: 'Nombre anterior', description: 'Descripción', unitPrice: 12,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' }, expectedUpdatedAt,
+    })).rejects.toMatchObject({ statusCode: 409 });
+    expect(tx.product.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'product-1', updatedAt: expectedUpdatedAt },
+    }));
+  });
+
   it('rejects a non-positive price when updating a product', async () => {
     const { prisma } = createPrismaMock();
     const service = new InventoryService(prisma as never);
@@ -965,6 +1001,7 @@ describe('InventoryService', () => {
     await expect(service.updateProduct('product-1', {
       name: 'Producto', description: 'Descripción del producto', unitPrice: 0,
       category: { id: 'category-1' }, brand: { id: 'brand-1' },
+      expectedUpdatedAt: PRODUCT_VERSION,
     })).rejects.toMatchObject({ statusCode: 400, message: 'El precio unitario debe ser mayor que cero' });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -1008,6 +1045,7 @@ describe('InventoryService', () => {
     await expect(service.updateProduct('missing', {
       name: 'Producto', description: 'Descripción del producto', unitPrice: 20,
       category: { id: 'category-1' }, brand: { id: 'brand-1' },
+      expectedUpdatedAt: PRODUCT_VERSION,
     })).rejects.toMatchObject({ statusCode: 404, message: 'Producto no encontrado' });
   });
 

@@ -13,6 +13,7 @@ import { InventoryService } from '../../src/modules/inventory/services/inventory
 const PRODUCT_ID = '123e4567-e89b-42d3-a456-426614174000';
 const CATEGORY_ID = '123e4567-e89b-42d3-a456-426614174001';
 const BRAND_ID = '123e4567-e89b-42d3-a456-426614174002';
+const EXPECTED_UPDATED_AT = '2026-11-19T00:00:00.000Z';
 
 describe('product code HTTP contract (e2e, mocked service)', () => {
   let app: INestApplication;
@@ -65,7 +66,7 @@ describe('product code HTTP contract (e2e, mocked service)', () => {
     const response = await request(app.getHttpServer())
       .patch(`/inventory/products/${PRODUCT_ID}`)
       .set('Authorization', 'Bearer t')
-      .send({ ...productFields, code: 'PR-999' })
+      .send({ ...productFields, expectedUpdatedAt: EXPECTED_UPDATED_AT, code: 'PR-999' })
       .expect(400);
 
     expect(JSON.stringify(response.body)).toContain('code');
@@ -76,10 +77,12 @@ describe('product code HTTP contract (e2e, mocked service)', () => {
     const response = await request(app.getHttpServer())
       .patch(`/inventory/products/${PRODUCT_ID}`)
       .set('Authorization', 'Bearer t')
-      .send({ ...productFields, name: 'Producto actualizado' })
+      .send({ ...productFields, expectedUpdatedAt: EXPECTED_UPDATED_AT, name: 'Producto actualizado' })
       .expect(200);
 
-    expect(updateProduct).toHaveBeenCalledWith(PRODUCT_ID, expect.objectContaining({ name: 'Producto actualizado' }));
+    expect(updateProduct).toHaveBeenCalledWith(PRODUCT_ID, expect.objectContaining({
+      name: 'Producto actualizado', expectedUpdatedAt: EXPECTED_UPDATED_AT,
+    }));
     expect(updateProduct.mock.calls[0][1]).not.toHaveProperty('code');
     expect(response.body.data.code).toBe('PR-001');
   });
@@ -90,7 +93,7 @@ describe('product code HTTP contract (e2e, mocked service)', () => {
     await request(app.getHttpServer())
       .patch(`/inventory/products/${PRODUCT_ID}`)
       .set('Authorization', 'Bearer t')
-      .send({ ...productFields, minimumStock: 0 })
+      .send({ ...productFields, expectedUpdatedAt: EXPECTED_UPDATED_AT, minimumStock: 0 })
       .expect(403);
 
     expect(updateProduct).not.toHaveBeenCalled();

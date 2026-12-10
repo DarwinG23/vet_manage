@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastContext } from '../../../common/components/toast-context';
+import { ApiError } from '../../../infrastructure/api/http-client';
 import { inventoryApi } from '../services/inventory-api';
 import type { CatalogItem, InventoryCategory, Product, ProductDetail } from '../types';
 import { ProductFormPage } from './product-form-page';
@@ -33,6 +34,7 @@ const product: ProductDetail = {
   category: { id: 'category-1', name: 'Alimentos' },
   brand: { id: 'brand-1', name: 'Dog Chow' },
   createdAt: '2026-11-19T00:00:00.000Z',
+  updatedAt: '2026-11-19T00:00:00.000Z',
   batches: [],
 };
 
@@ -61,6 +63,49 @@ async function loadProduct(
   await screen.findByLabelText('Código del producto');
 }
 
+describe('ProductFormPage control de concurrencia', () => {
+  it('muestra un conflicto y permite recargar la versión más reciente del producto', async () => {
+    const user = userEvent.setup();
+    const conflictMessage = 'El producto cambió desde que lo abriste. Recarga la página antes de guardar.';
+    vi.mocked(inventoryApi.updateProduct).mockRejectedValueOnce(new ApiError(conflictMessage, 409));
+    await loadProduct();
+
+    const name = screen.getByLabelText(/Nombre del producto/);
+    await user.clear(name);
+    await user.type(name, 'Edición local');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(conflictMessage);
+    expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
+
+    vi.mocked(inventoryApi.getProduct).mockResolvedValue({
+      ...product,
+      name: 'Edición de otra sesión',
+      updatedAt: '2026-11-19T12:00:00.000Z',
+    });
+    await user.click(screen.getByRole('button', { name: 'Recargar datos' }));
+
+    await waitFor(() => expect(inventoryApi.getProduct).toHaveBeenCalledTimes(2));
+    expect(await screen.findByLabelText(/Nombre del producto/)).toHaveValue('Edición de otra sesión');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled();
+  });
+});
+
+describe('ProductFormPage edición (HU-09)', () => {
+  it('explica el límite de dos decimales antes de enviar un precio inválido', async () => {
+    const user = userEvent.setup();
+    await loadProduct();
+    const price = screen.getByLabelText(/Precio unitario/);
+    await user.clear(price);
+    await user.type(price, '10.001');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    expect(await screen.findByText('El precio unitario debe tener como máximo dos decimales')).toBeInTheDocument();
+    expect(inventoryApi.updateProduct).not.toHaveBeenCalled();
+  });
+});
+
 describe('ProductFormPage stock mínimo (HU-03)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -82,7 +127,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
       name: 'Producto editado',
       unitPrice: product.unitPrice,
       minimumStock: 10,
-    })));
+    }), product.updatedAt));
     expect(vi.mocked(inventoryApi.updateProduct).mock.calls[0][1]).not.toHaveProperty('code');
     expect(screen.getByLabelText('Código del producto')).toHaveTextContent('PR-001');
     expect(inventoryApi.updateProduct).toHaveBeenCalledOnce();
@@ -157,7 +202,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({
       [type]: { id: type === 'category' ? newCategory.id : newBrand.id },
-    })));
+    }), product.updatedAt));
   });
 
   it.each(['category', 'brand'] as const)('retains the %s draft and previous selection after a server rejection', async (type) => {
@@ -227,7 +272,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({
       unitPrice: '30.00',
       minimumStock: 10,
-    }));
+    }), product.updatedAt);
     expect(vi.mocked(inventoryApi.updateProduct).mock.calls[0][1]).not.toHaveProperty('code');
     expect(inventoryApi.updateProductMinimumStock).not.toHaveBeenCalled();
   });
@@ -243,7 +288,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     await user.type(input, '25');
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
-    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ minimumStock: 25 })));
+    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ minimumStock: 25 }), product.updatedAt));
     expect(inventoryApi.updateProduct).toHaveBeenCalledOnce();
     expect(inventoryApi.updateProductMinimumStock).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledWith('Producto actualizado correctamente', 'success');
@@ -260,7 +305,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     await user.type(input, '0');
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
-    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ minimumStock: 0 })));
+    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ minimumStock: 0 }), product.updatedAt));
     expect(inventoryApi.updateProductMinimumStock).not.toHaveBeenCalled();
     expect(screen.getByText('Valor actual: 0')).toBeInTheDocument();
   });
@@ -408,6 +453,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith(
       'product-1', expect.objectContaining({ name: 'Muñeca ñandú – fórmula para cachorro' }),
+      product.updatedAt,
     ));
   });
 
@@ -422,7 +468,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     expect(description).not.toHaveAttribute('aria-invalid', 'true');
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
-    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ description: '' })));
+    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ description: '' }), product.updatedAt));
     expect(screen.queryByText('La descripción es obligatoria')).not.toBeInTheDocument();
   });
 
@@ -514,6 +560,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
 
     await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith(
       'product-1', expect.objectContaining({ unitPrice }),
+      product.updatedAt,
     ));
     expect(inventoryApi.updateProduct).toHaveBeenCalledOnce();
   });
@@ -533,7 +580,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     await user.type(price, '19.22');
     expect(screen.queryByText('Utiliza un punto para separar los decimales')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ unitPrice: '19.22' })));
+    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ unitPrice: '19.22' }), product.updatedAt));
   });
 
   it('permite sustituir una selección en medio del precio sin saltar la edición del valor', async () => {
@@ -567,7 +614,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     expect(price).toHaveValue('19.22');
     expect(screen.queryByText('El precio unitario debe tener como máximo dos decimales')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ unitPrice: '19.22' })));
+    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ unitPrice: '19.22' }), product.updatedAt));
   });
 
   it('Delete y el reemplazo de una selección siguen funcionando tras un decimal rechazado', async () => {
@@ -603,7 +650,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     expect(price).toHaveValue('819.22');
     expect(screen.queryByText('El precio unitario debe tener como máximo dos decimales')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ unitPrice: '819.22' })));
+    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ unitPrice: '819.22' }), product.updatedAt));
   });
 
   it('permite corregir stock mínimo pegado como negativo y guardar 0', async () => {
@@ -621,7 +668,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     expect(minimumStock).toHaveValue('0');
     expect(screen.queryByText('El stock mínimo no puede ser negativo')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ minimumStock: 0 })));
+    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ minimumStock: 0 }), product.updatedAt));
     expect(inventoryApi.updateProductMinimumStock).not.toHaveBeenCalled();
   });
 
@@ -642,7 +689,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     expect(screen.queryByText('El stock mínimo debe ser un número entero')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
-    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ minimumStock: 10 })));
+    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ minimumStock: 10 }), product.updatedAt));
   });
 
   it.each([
@@ -668,7 +715,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     await user.type(minimumStock, '0');
     expect(minimumStock).toHaveValue('0');
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ minimumStock: 0 })));
+    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ minimumStock: 0 }), product.updatedAt));
   });
 
   it.each([
@@ -697,7 +744,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     expect(price).toHaveValue('19.22');
     expect(screen.queryByText(errorMessage)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ unitPrice: '19.22' })));
+    await waitFor(() => expect(inventoryApi.updateProduct).toHaveBeenCalledWith('product-1', expect.objectContaining({ unitPrice: '19.22' }), product.updatedAt));
   });
 
   it.each([

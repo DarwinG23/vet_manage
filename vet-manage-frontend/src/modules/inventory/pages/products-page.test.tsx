@@ -28,6 +28,7 @@ const product: Product = {
 };
 
 const productDetail: ProductDetail = {
+  updatedAt: '2026-11-19T00:00:00.000Z',
   ...product,
   batches: [
     { id: 'batch-1', code: 'LOT-SHA-001', expirationDate: '2026-12-01', availableQuantity: 12, expirationStatus: 'NOT_EXPIRED' },

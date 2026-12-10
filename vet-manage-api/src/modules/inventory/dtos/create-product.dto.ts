@@ -22,7 +22,7 @@ export class ProductFieldsDto {
   description?: string;
 
   @Type(() => Number)
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'El precio unitario debe ser un número con hasta dos decimales' })
   unitPrice!: number;
 
   @ValidateNested()

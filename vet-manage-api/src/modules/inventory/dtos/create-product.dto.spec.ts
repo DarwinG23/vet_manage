@@ -12,6 +12,7 @@ const validProductFields = {
   category: { id: '123e4567-e89b-42d3-a456-426614174000' },
   brand: { id: '123e4567-e89b-42d3-a456-426614174001' },
 };
+const validUpdateFields = { ...validProductFields, expectedUpdatedAt: '2026-11-19T00:00:00.000Z' };
 
 const validationPipe = new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true });
 
@@ -25,7 +26,7 @@ describe('product DTOs (HU-01, HU-03, HU-09, DEF-009, DEF-010)', () => {
 
   it('accepts an omitted optional description on create and edit', () => {
     expect(validateSync(plainToInstance(CreateProductDto, validProductFields))).toEqual([]);
-    expect(validateSync(plainToInstance(UpdateProductDto, validProductFields))).toEqual([]);
+    expect(validateSync(plainToInstance(UpdateProductDto, validUpdateFields))).toEqual([]);
   });
 
   it.each([
@@ -33,16 +34,27 @@ describe('product DTOs (HU-01, HU-03, HU-09, DEF-009, DEF-010)', () => {
     ['editing', UpdateProductDto],
   ] as const)('rejects a client-supplied product code on %s through the HTTP validation pipe', async (_operation, dtoType) => {
     await expect(validationPipe.transform(
-      { ...validProductFields, code: 'CLIENT-CHOSEN-CODE' },
+      { ...(dtoType === UpdateProductDto ? validUpdateFields : validProductFields), code: 'CLIENT-CHOSEN-CODE' },
       { type: 'body', metatype: dtoType },
     )).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('allows product edits without code and accepts minimumStock in the combined update', () => {
-    const dto = plainToInstance(UpdateProductDto, { ...validProductFields, minimumStock: 0 });
+    const dto = plainToInstance(UpdateProductDto, { ...validUpdateFields, minimumStock: 0 });
 
     expect(validateSync(dto)).toEqual([]);
     expect(dto).not.toHaveProperty('code');
+  });
+
+  it('requires a valid product version when editing', () => {
+    const missingVersion = validateSync(plainToInstance(UpdateProductDto, validProductFields));
+    const invalidVersion = validateSync(plainToInstance(UpdateProductDto, {
+      ...validProductFields,
+      expectedUpdatedAt: 'not-a-date',
+    }));
+
+    expect(missingVersion.map(({ property }) => property)).toContain('expectedUpdatedAt');
+    expect(invalidVersion.map(({ property }) => property)).toContain('expectedUpdatedAt');
   });
 
   it('rejects catalog references without existing category and brand identifiers', async () => {

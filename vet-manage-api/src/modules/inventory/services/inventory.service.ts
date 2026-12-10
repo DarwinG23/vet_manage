@@ -424,6 +424,10 @@ export class InventoryService {
   }
 
   async updateProduct(id: string, input: UpdateProductDto) {
+    if (!input.expectedUpdatedAt) {
+      throw ApiException.badRequest('La versión del producto es obligatoria');
+    }
+
     const validation = validateProductInput(input);
     const minimumStockValidation = input.minimumStock === undefined
       ? undefined
@@ -445,7 +449,7 @@ export class InventoryService {
         const brandId = await this.resolveCatalogReference(tx, 'brand', input.brand);
 
         return tx.product.update({
-          where: { id },
+          where: { id, updatedAt: input.expectedUpdatedAt },
           data: {
             name: input.name.trim(),
             description: input.description?.trim() || null,
@@ -461,7 +465,13 @@ export class InventoryService {
       return this.serializeProduct(product);
     } catch (error) {
       if (error instanceof ApiException) throw error;
-      if (this.isNotFoundError(error)) throw ApiException.notFound('Producto no encontrado');
+      if (this.isNotFoundError(error)) {
+        if (this.isRecordNotFoundError(error)) {
+          const existing = await this.prisma.product.findUnique({ where: { id }, select: { id: true } });
+          if (existing) throw ApiException.conflict('El producto cambió desde que lo abriste. Recarga la página antes de guardar.');
+        }
+        throw ApiException.notFound('Producto no encontrado');
+      }
       if (this.isUniqueConstraintError(error, ['products_code_key', 'code'])) {
         throw ApiException.conflict('El código del producto ya está registrado');
       }
@@ -665,6 +675,19 @@ export class InventoryService {
       .some((code) => code === 'P2025' || code === 'P2023')
       || errorText.includes('invalid input syntax for type uuid')
       || errorText.includes('invalid value for argument');
+  }
+
+  private isRecordNotFoundError(error: unknown) {
+    if (typeof error !== 'object' || error === null) return false;
+    const knownError = error as {
+      code?: unknown;
+      originalCode?: unknown;
+      cause?: { code?: unknown; originalCode?: unknown };
+      meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+    };
+    return [knownError.code, knownError.originalCode, knownError.cause?.code,
+      knownError.cause?.originalCode, knownError.meta?.driverAdapterError?.cause?.originalCode]
+      .some((code) => code === 'P2025');
   }
 
   private serializeProduct<T extends { unitPrice: Prisma.Decimal }>(product: T): Omit<T, 'unitPrice'> & { unitPrice: string } {

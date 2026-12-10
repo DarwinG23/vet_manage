@@ -68,12 +68,14 @@ export function ProductFormPage() {
   const [brands, setBrands] = useState<CatalogItem[]>([]);
   const [productCode, setProductCode] = useState('');
   const [draft, setDraft] = useState<ProductDraft>({ name: '', description: '', unitPrice: '', category: {}, brand: {} });
+  const [loadedVersion, setLoadedVersion] = useState<{ id: string; updatedAt: string } | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const { showToast } = useToast();
   const [saving, setSaving] = useState(false);
   const [loadedProductId, setLoadedProductId] = useState<string | null>(null);
   const [productLoadErrorId, setProductLoadErrorId] = useState<string | null>(null);
   const [productLoadAttempt, setProductLoadAttempt] = useState(0);
+  const [versionConflict, setVersionConflict] = useState<string | null>(null);
   const [inlineCreate, setInlineCreate] = useState<'category' | 'brand' | null>(null);
   const [creatingReference, setCreatingReference] = useState(false);
   // HU-03: el mínimo se puede establecer al crear y actualizar después.
@@ -103,6 +105,7 @@ export function ProductFormPage() {
         setBrands(loadedBrands);
         if (loadedProduct) {
           setProductCode(loadedProduct.code);
+          setLoadedVersion({ id: loadedProduct.id, updatedAt: loadedProduct.updatedAt });
           setDraft({
             name: loadedProduct.name,
             description: loadedProduct.description ?? '',
@@ -114,6 +117,12 @@ export function ProductFormPage() {
           setMinimumStockDraft(loadedProduct.minimumStock === null ? '' : String(loadedProduct.minimumStock));
           setLoadedProductId(id ?? null);
           setProductLoadErrorId(null);
+        } else {
+          setProductCode('');
+          setLoadedVersion(null);
+          setDraft({ name: '', description: '', unitPrice: '', category: {}, brand: {} });
+          setMinimumStockValue(null);
+          setMinimumStockDraft('');
         }
       } catch {
         if (current && id) setProductLoadErrorId(id);
@@ -158,7 +167,8 @@ export function ProductFormPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (loadingProduct || productLoadError || inlineCreate || creatingReference || submitting.current) return;
+    if (loadingProduct || productLoadError || versionConflict || inlineCreate || creatingReference || submitting.current) return;
+    if (isEditing && (!id || loadedVersion?.id !== id)) return;
     const validationErrors: FieldErrors = {};
     if (!draft.name.trim()) validationErrors.name = 'El nombre del producto es obligatorio';
     else if (draft.name.length > MAX_PRODUCT_NAME_LENGTH) {
@@ -201,7 +211,7 @@ export function ProductFormPage() {
         const updated = await inventoryApi.updateProduct(id, {
           ...draft,
           ...(initialMinimumStock === undefined ? {} : { minimumStock: initialMinimumStock }),
-        });
+        }, loadedVersion!.updatedAt);
         setProductCode(updated.code);
         setMinimumStockValue(updated.minimumStock);
         setMinimumStockDraft(updated.minimumStock === null ? '' : String(updated.minimumStock));
@@ -220,8 +230,12 @@ export function ProductFormPage() {
       }
       window.setTimeout(() => navigate('/inventory/products'), 700);
     } catch (cause) {
-      const apiError = cause as { message?: string; errors?: string[] };
+      const apiError = cause as { message?: string; errors?: string[]; status?: number };
       const message = apiError.message ?? (isEditing ? 'No se pudo actualizar el producto.' : 'No se pudo registrar el producto.');
+      if (isEditing && apiError.status === 409) {
+        setVersionConflict(message);
+        return;
+      }
       const backendErrors = apiError.errors?.length ? apiError.errors : [message];
       const findFieldError = (...keys: string[]) => backendErrors.find((item) => {
         const normalized = item.toLocaleLowerCase();
@@ -246,10 +260,19 @@ export function ProductFormPage() {
     }
   }
 
+  function reloadProductVersion() {
+    if (!id) return;
+    setVersionConflict(null);
+    setLoadedProductId(null);
+    setProductLoadErrorId(null);
+    setProductLoadAttempt((attempt) => attempt + 1);
+  }
+
   return (
     <section className="inventory-page inventory-form-page">
       <Link className="back-link" to="/inventory/products">← Volver a productos</Link>
       <div className="page-heading"><div><span className="eyebrow">Inventario · Productos</span><h2>{isEditing ? 'Editar producto' : 'Registrar producto'}</h2><p>{isEditing ? 'Los datos generales y el stock mínimo se guardan juntos en una sola operación.' : 'Completa la información esencial; el código se asignará automáticamente.'}</p></div></div>
+      {versionConflict && <div className="batch-entry-summary" role="alert"><span>{versionConflict}</span><button type="button" className="button button--secondary button--small" onClick={reloadProductVersion}>Recargar datos</button></div>}
       <form className="product-form" onSubmit={submit} noValidate>
         {loadingProduct && isEditing ? (
           <p className="form-section" role="status">Cargando datos del producto…</p>
@@ -300,7 +323,7 @@ export function ProductFormPage() {
             </div>
           </>
         )}
-        <div className="form-actions"><Link className="button button--ghost" to="/inventory/products">Cancelar</Link><button className="button button--primary" type="submit" disabled={saving || loadingProduct || productLoadError || inlineCreate !== null || creatingReference}>{saving ? (isEditing ? 'Guardando…' : 'Registrando…') : (isEditing ? 'Guardar cambios' : 'Registrar producto')}</button></div>
+        <div className="form-actions"><Link className="button button--ghost" to="/inventory/products">Cancelar</Link><button className="button button--primary" type="submit" disabled={saving || loadingProduct || productLoadError || versionConflict !== null || (isEditing && loadedVersion?.id !== id) || inlineCreate !== null || creatingReference}>{saving ? (isEditing ? 'Guardando…' : 'Registrando…') : (isEditing ? 'Guardar cambios' : 'Registrar producto')}</button></div>
       </form>
     </section>
   );
