@@ -195,4 +195,74 @@ describe('CatalogPage category VAT (HU-23)', () => {
     expect(screen.queryByText('IVA')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Editar IVA/ })).not.toBeInTheDocument();
   });
+
+  it.each(['category', 'brand'] as const)('validates and creates a %s with a trimmed accented name', async (type) => {
+    const user = userEvent.setup();
+    const permission = type === 'category' ? 'inventory:manage-categories' : 'inventory:manage-brands';
+    const created = type === 'category'
+      ? { id: 'category-new', name: 'Muñeca ñandú' , vatRate: null }
+      : { id: 'brand-new', name: 'Muñeca ñandú' };
+    if (type === 'category') vi.mocked(inventoryApi.createCategory).mockResolvedValue(created as never);
+    else vi.mocked(inventoryApi.createBrand).mockResolvedValue(created as never);
+    const { showToast } = renderCatalogPage((candidate) => candidate === 'inventory:read' || candidate === permission, type);
+    const name = await screen.findByPlaceholderText('Escribe un nombre');
+
+    expect(name).toHaveAttribute('maxLength', '100');
+    await user.type(name, '  Muñeca ñandú  ');
+    await user.click(screen.getByRole('button', { name: 'Agregar' }));
+
+    expect(type === 'category' ? inventoryApi.createCategory : inventoryApi.createBrand).toHaveBeenCalledWith('Muñeca ñandú');
+    expect(await screen.findByText('Muñeca ñandú')).toBeInTheDocument();
+    expect(name).toHaveValue('');
+    expect(showToast).toHaveBeenCalledWith(`${type === 'category' ? 'Categoría' : 'Marca'} creada correctamente`, 'success');
+  });
+
+  it.each(['category', 'brand'] as const)('shows a field error and retains a rejected %s draft', async (type) => {
+    const user = userEvent.setup();
+    const permission = type === 'category' ? 'inventory:manage-categories' : 'inventory:manage-brands';
+    const duplicateMessage = type === 'category' ? 'La categoría ya está registrada' : 'La marca ya está registrada';
+    if (type === 'category') vi.mocked(inventoryApi.createCategory).mockRejectedValue(new Error(duplicateMessage));
+    else vi.mocked(inventoryApi.createBrand).mockRejectedValue(new Error(duplicateMessage));
+    const { showToast } = renderCatalogPage((candidate) => candidate === 'inventory:read' || candidate === permission, type);
+    const name = await screen.findByPlaceholderText('Escribe un nombre');
+
+    await user.click(screen.getByRole('button', { name: 'Agregar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(`Escribe un nombre de ${type === 'category' ? 'categoría' : 'marca'} válido.`);
+    expect(inventoryApi.createCategory).not.toHaveBeenCalled();
+    expect(inventoryApi.createBrand).not.toHaveBeenCalled();
+
+    await user.type(name, '  Accesorios  ');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Agregar' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(duplicateMessage);
+    expect(name).toHaveValue('  Accesorios  ');
+    expect(type === 'category' ? inventoryApi.createCategory : inventoryApi.createBrand).toHaveBeenCalledWith('Accesorios');
+    expect(showToast).not.toHaveBeenCalledWith(duplicateMessage, 'error');
+
+    await user.type(name, ' corregido');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each(['category', 'brand'] as const)('prevents duplicate %s requests while creation is pending', async (type) => {
+    const user = userEvent.setup();
+    const permission = type === 'category' ? 'inventory:manage-categories' : 'inventory:manage-brands';
+    const created = type === 'category'
+      ? { id: 'category-new', name: 'Nueva categoría', vatRate: null }
+      : { id: 'brand-new', name: 'Nueva marca' };
+    let finishCreate!: (value: typeof created) => void;
+    const pendingCreate = new Promise<typeof created>((resolve) => { finishCreate = resolve; });
+    if (type === 'category') vi.mocked(inventoryApi.createCategory).mockReturnValue(pendingCreate as never);
+    else vi.mocked(inventoryApi.createBrand).mockReturnValue(pendingCreate as never);
+    renderCatalogPage((candidate) => candidate === 'inventory:read' || candidate === permission, type);
+
+    await user.type(await screen.findByPlaceholderText('Escribe un nombre'), created.name);
+    await user.dblClick(screen.getByRole('button', { name: 'Agregar' }));
+    expect(type === 'category' ? inventoryApi.createCategory : inventoryApi.createBrand).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Guardando…' })).toBeDisabled();
+
+    await act(async () => finishCreate(created));
+    expect(await within(screen.getByRole('list', { name: type === 'category' ? 'Categorías' : 'Marcas' }))
+      .findByText(created.name)).toBeInTheDocument();
+  });
 });

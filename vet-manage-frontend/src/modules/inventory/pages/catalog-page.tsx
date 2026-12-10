@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { inventoryApi } from '../services/inventory-api';
 import type { CatalogItem } from '../types';
@@ -14,6 +14,7 @@ export function CatalogPage({ type }: { type: 'category' | 'brand' }) {
   const singular = type === 'category' ? 'categoría' : 'marca';
   const [items, setItems] = useState<CatalogPageItem[]>([]);
   const [name, setName] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
   const [editing, setEditing] = useState<CatalogItem | null>(null);
   const [editingName, setEditingName] = useState('');
   const [editingDescription, setEditingDescription] = useState('');
@@ -21,6 +22,8 @@ export function CatalogPage({ type }: { type: 'category' | 'brand' }) {
   const [vatDraft, setVatDraft] = useState('');
   const [vatError, setVatError] = useState<string | null>(null);
   const [savingVat, setSavingVat] = useState(false);
+  const [savingCreate, setSavingCreate] = useState(false);
+  const creating = useRef(false);
   const { showToast } = useToast();
   const { hasPermission } = useAuth();
   const canManage = hasPermission(type === 'category' ? 'inventory:manage-categories' : 'inventory:manage-brands');
@@ -45,18 +48,30 @@ export function CatalogPage({ type }: { type: 'category' | 'brand' }) {
   }, [label, showToast, type]);
 
   async function create() {
-    if (name.trim().length < 2) {
-      showToast(`Escribe un nombre de ${singular} válido.`, 'info');
+    const normalizedName = name.trim();
+    if (normalizedName.length < 2) {
+      setNameError(`Escribe un nombre de ${singular} válido.`);
       return;
     }
+    if (normalizedName.length > 100) {
+      setNameError(`El nombre de la ${singular} no puede superar los 100 caracteres.`);
+      return;
+    }
+    if (creating.current) return;
 
+    creating.current = true;
+    setSavingCreate(true);
+    setNameError(null);
     try {
-      const item = type === 'category' ? await inventoryApi.createCategory(name) : await inventoryApi.createBrand(name);
-      setItems((current) => [...current, item].sort((a, b) => a.name.localeCompare(b.name)));
+      const item = type === 'category' ? await inventoryApi.createCategory(normalizedName) : await inventoryApi.createBrand(normalizedName);
+      setItems((current) => [...current.filter(({ id }) => id !== item.id), item].sort((a, b) => a.name.localeCompare(b.name)));
       setName('');
       showToast(`${type === 'category' ? 'Categoría' : 'Marca'} creada correctamente`, 'success');
     } catch (cause) {
-      showToast(cause instanceof Error ? cause.message : `No se pudo crear la ${singular}.`, 'error');
+      setNameError(cause instanceof Error ? cause.message : `No se pudo crear la ${singular}.`);
+    } finally {
+      creating.current = false;
+      setSavingCreate(false);
     }
   }
 
@@ -140,10 +155,19 @@ export function CatalogPage({ type }: { type: 'category' | 'brand' }) {
           <div className="manager-form">
             <label className="field">
               <span>Nueva {singular}</span>
-              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Escribe un nombre" />
+              <input
+                maxLength={100}
+                value={name}
+                onChange={(event) => { setName(event.target.value); setNameError(null); }}
+                placeholder="Escribe un nombre"
+                aria-invalid={Boolean(nameError)}
+                aria-describedby={nameError ? 'catalog-create-name-error' : undefined}
+                disabled={savingCreate}
+              />
+              {nameError && <small id="catalog-create-name-error" className="field-error" role="alert">{nameError}</small>}
             </label>
-            <button className="button button--primary" type="button" onClick={() => void create()}>
-              Agregar
+            <button className="button button--primary" type="button" onClick={() => void create()} disabled={savingCreate}>
+              {savingCreate ? 'Guardando…' : 'Agregar'}
             </button>
           </div>
         )}
@@ -164,11 +188,13 @@ export function CatalogPage({ type }: { type: 'category' | 'brand' }) {
                     <input
                       value={editingName}
                       onChange={(event) => setEditingName(event.target.value)}
+                      maxLength={100}
                       aria-label={`Nombre de ${singular}`}
                     />
                     <input
                       value={editingDescription}
                       onChange={(event) => setEditingDescription(event.target.value)}
+                      maxLength={500}
                       placeholder="Descripción opcional"
                       aria-label="Descripción"
                     />

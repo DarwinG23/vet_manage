@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 type Props = {
   label: string;
@@ -10,35 +10,64 @@ export function CatalogInlineCreate({ label, onCreate, onCancel }: Props) {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
+  const inputId = useId();
+  const errorId = useId();
 
   async function submit() {
-    if (name.trim().length < 2) {
+    if (submitting.current) return;
+
+    const normalizedName = name.trim();
+    if (normalizedName.length < 2) {
       setError(`Escribe un nombre de ${label.toLowerCase()} válido.`);
       return;
     }
+    if (normalizedName.length > 100) {
+      setError(`El nombre de la ${label.toLowerCase()} no puede superar los 100 caracteres.`);
+      return;
+    }
 
+    submitting.current = true;
     setSaving(true);
     setError('');
     try {
-      await onCreate(name.trim());
+      await onCreate(normalizedName);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `No se pudo crear la ${label.toLowerCase()}.`);
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   }
 
   return (
-    <div className="inline-create" role="dialog" aria-label={`Crear ${label.toLowerCase()}`}>
-      <label htmlFor="inline-catalog-name">Nueva {label.toLowerCase()}</label>
+    <div className="inline-create" role="dialog" aria-label={`Crear nueva ${label.toLowerCase()}`}>
+      <strong className="inline-create__title">Crear nueva {label.toLowerCase()}</strong>
+      <p>La selección actual se conservará hasta confirmar la creación.</p>
+      <label htmlFor={inputId}>Nueva {label.toLowerCase()}</label>
       <div className="inline-create__row">
-        <input id="inline-catalog-name" autoFocus value={name} onChange={(event) => setName(event.target.value)} />
-        <button type="button" className="button button--primary button--small" disabled={saving} onClick={submit}>
+        <input
+          id={inputId}
+          autoFocus
+          maxLength={100}
+          value={name}
+          onChange={(event) => { setName(event.target.value); setError(''); }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              void submit();
+            }
+          }}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
+          disabled={saving}
+        />
+        <button type="button" className="button button--primary button--small" disabled={saving} onClick={() => void submit()}>
           {saving ? 'Guardando…' : 'Crear'}
         </button>
-        <button type="button" className="button button--ghost button--small" onClick={onCancel}>Cancelar</button>
+        <button type="button" className="button button--ghost button--small" disabled={saving} onClick={onCancel}>Cancelar</button>
       </div>
-      {error && <p className="field-error">{error}</p>}
+      {error && <p id={errorId} className="field-error" role="alert">{error}</p>}
     </div>
   );
 }

@@ -18,15 +18,15 @@ describe('minimum stock input', () => {
     expect(validateMinimumStockInput(value)).toEqual({
       valid: false,
       value: null,
-      error: M.notPositiveInteger,
+      error: M.invalid,
     });
   });
 
-  it.each(['-1', '-5', '-2.5'])('rechaza el negativo %s con su propio mensaje', (value) => {
+  it.each(['-1', '-5', '-2.5'])('rechaza el negativo %s con el mensaje oficial', (value) => {
     expect(validateMinimumStockInput(value)).toEqual({
       valid: false,
       value: null,
-      error: M.negative,
+      error: M.invalid,
     });
   });
 
