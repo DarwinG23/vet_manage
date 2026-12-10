@@ -43,13 +43,17 @@ export type ProductDetail = Product & {
 };
 
 export type ProductDraft = {
-  code: string;
   name: string;
   description: string;
   unitPrice: string;
-  category: { id?: string; name?: string };
-  brand: { id?: string; name?: string };
+  category: { id?: string };
+  brand: { id?: string };
+  // Edición: cuando se incluye se guarda en la misma transacción que el producto.
+  minimumStock?: number;
 };
+
+// El código no es parte del payload de creación ni del payload de edición.
+export type ProductCreateDraft = ProductDraft;
 
 // HU-02: datos que se envían para registrar la entrada de un lote.
 export type BatchEntryDraft = {

@@ -4,7 +4,8 @@ import { ApiException } from '../../../common/errors/api-exception.js';
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service.js';
 import { CreateCatalogItemDto } from '../dtos/create-catalog-item.dto.js';
 import { CatalogReferenceDto } from '../dtos/catalog-reference.dto.js';
-import { CreateProductDto, UpdateProductDto } from '../dtos/create-product.dto.js';
+import { CreateProductDto } from '../dtos/create-product.dto.js';
+import { UpdateProductDto } from '../dtos/update-product.dto.js';
 import { RegisterBatchEntryDto } from '../dtos/register-batch-entry.dto.js';
 import { CATEGORY_VAT_RATE_PATTERN } from '../dtos/update-category-vat.dto.js';
 import { validateBatchEntryInput } from './batch-entry-input.service.js';
@@ -359,22 +360,42 @@ export class InventoryService {
   }
 
   async createProduct(input: CreateProductDto) {
-    const validation = validateProductInput(input);
-    if (!validation.valid) {
-      throw ApiException.badRequest('Revisa los campos del producto', Object.values(validation.errors));
+    const validation = validateProductInput({
+      name: input.name,
+      description: input.description,
+      unitPrice: input.unitPrice,
+      category: input.category,
+      brand: input.brand,
+    });
+    const minimumStockValidation = input.minimumStock === undefined
+      ? undefined
+      : validateMinimumStockInput(input.minimumStock);
+    const validationErrors = [
+      ...Object.values(validation.errors),
+      ...(minimumStockValidation && !minimumStockValidation.valid ? [minimumStockValidation.error] : []),
+    ];
+    if (!validation.valid || (minimumStockValidation && !minimumStockValidation.valid)) {
+      const onlySpecificValidationError = validationErrors.length === 1
+        && (validation.errors.unitPrice !== undefined || minimumStockValidation?.valid === false);
+      throw ApiException.badRequest(
+        onlySpecificValidationError ? validationErrors[0] : 'Revisa los campos del producto',
+        validationErrors,
+      );
     }
 
     try {
       const product = await this.prisma.$transaction(async (tx) => {
         const categoryId = await this.resolveCatalogReference(tx, 'category', input.category);
         const brandId = await this.resolveCatalogReference(tx, 'brand', input.brand);
+        const code = await this.generateProductCode(tx);
 
         return tx.product.create({
           data: {
-            code: input.code.trim(),
+            code,
             name: input.name.trim(),
             description: input.description?.trim() || null,
             unitPrice: new Prisma.Decimal(input.unitPrice),
+            ...(minimumStockValidation?.valid ? { minimumStock: minimumStockValidation.value } : {}),
             categoryId,
             brandId,
           },
@@ -384,6 +405,7 @@ export class InventoryService {
 
       return this.serializeProduct(product);
     } catch (error) {
+      if (error instanceof ApiException) throw error;
       if (this.isUniqueConstraintError(error, ['products_code_key', 'code'])) {
         throw ApiException.conflict('El código del producto ya está registrado');
       }
@@ -402,9 +424,23 @@ export class InventoryService {
   }
 
   async updateProduct(id: string, input: UpdateProductDto) {
+    if (!input.expectedUpdatedAt) {
+      throw ApiException.badRequest('La versión del producto es obligatoria');
+    }
+
     const validation = validateProductInput(input);
-    if (!validation.valid) {
-      throw ApiException.badRequest('Revisa los campos del producto', Object.values(validation.errors));
+    const minimumStockValidation = input.minimumStock === undefined
+      ? undefined
+      : validateMinimumStockInput(input.minimumStock);
+    const errors = [
+      ...Object.values(validation.errors),
+      ...(minimumStockValidation && !minimumStockValidation.valid ? [minimumStockValidation.error] : []),
+    ];
+    if (!validation.valid || (minimumStockValidation && !minimumStockValidation.valid)) {
+      const onlySpecificValidationError = errors.length === 1
+        && (validation.errors.unitPrice !== undefined || minimumStockValidation?.valid === false);
+      const message = onlySpecificValidationError ? errors[0] : 'Revisa los campos del producto';
+      throw ApiException.badRequest(message, errors);
     }
 
     try {
@@ -415,10 +451,10 @@ export class InventoryService {
         return tx.product.update({
           where: { id, updatedAt: input.expectedUpdatedAt },
           data: {
-            code: input.code.trim(),
             name: input.name.trim(),
             description: input.description?.trim() || null,
             unitPrice: new Prisma.Decimal(input.unitPrice),
+            ...(minimumStockValidation?.valid ? { minimumStock: minimumStockValidation.value } : {}),
             categoryId,
             brandId,
           },
@@ -428,8 +464,9 @@ export class InventoryService {
 
       return this.serializeProduct(product);
     } catch (error) {
+      if (error instanceof ApiException) throw error;
       if (this.isNotFoundError(error)) {
-        if (input.expectedUpdatedAt && error instanceof Object && 'code' in error && error.code === 'P2025') {
+        if (this.isRecordNotFoundError(error)) {
           const existing = await this.prisma.product.findUnique({ where: { id }, select: { id: true } });
           if (existing) throw ApiException.conflict('El producto cambió desde que lo abriste. Recarga la página antes de guardar.');
         }
@@ -512,9 +549,26 @@ export class InventoryService {
     });
   }
 
+  private async generateProductCode(tx: Prisma.TransactionClient): Promise<string> {
+    const [generated] = await tx.$queryRaw<Array<{ code: string }>>`
+      SELECT 'PR-' || LPAD(
+        next_code.value::text,
+        GREATEST(3, LENGTH(next_code.value::text)),
+        '0'
+      ) AS code
+      FROM (SELECT nextval('"product_code_seq"'::regclass) AS value) AS next_code
+    `;
+
+    if (!generated || !/^PR-\d{3,}$/.test(generated.code)) {
+      throw new Error('La secuencia no devolvió un código de producto válido');
+    }
+
+    return generated.code;
+  }
+
   private async createCatalogItem(type: 'category' | 'brand', input: CreateCatalogItemDto) {
+    const data = this.normalizeCatalogItem(type, input);
     try {
-      const data = { name: input.name.trim(), description: input.description?.trim() || null };
       return type === 'category'
         ? await this.prisma.category.create({ data })
         : await this.prisma.marca.create({ data });
@@ -528,10 +582,7 @@ export class InventoryService {
   }
 
   private async updateCatalogItem(type: 'category' | 'brand', id: string, input: CreateCatalogItemDto) {
-    const name = input.name.trim();
-    if (!name) {
-      throw ApiException.badRequest(`El nombre de la ${type === 'category' ? 'categoría' : 'marca'} es obligatorio`);
-    }
+    const data = this.normalizeCatalogItem(type, input);
 
     let existing;
     try {
@@ -547,7 +598,6 @@ export class InventoryService {
     }
 
     try {
-      const data = { name, description: input.description?.trim() || null };
       return type === 'category'
         ? await this.prisma.category.update({ where: { id }, data })
         : await this.prisma.marca.update({ where: { id }, data });
@@ -559,24 +609,28 @@ export class InventoryService {
     }
   }
 
+  private normalizeCatalogItem(type: 'category' | 'brand', input: CreateCatalogItemDto) {
+    const label = type === 'category' ? 'categoría' : 'marca';
+    const name = input.name.trim();
+    const description = input.description?.trim() ?? '';
+    if (name.length < 2 || name.length > 100) {
+      throw ApiException.badRequest(`El nombre de la ${label} debe contener entre 2 y 100 caracteres`);
+    }
+    if (description.length > 500) {
+      throw ApiException.badRequest('La descripción no puede superar los 500 caracteres');
+    }
+    return { name, description: description || null };
+  }
+
   private async resolveCatalogReference(
     tx: Prisma.TransactionClient,
     type: 'category' | 'brand',
     reference: CatalogReferenceDto,
   ) {
-    if (reference.id) {
-      const item = type === 'category'
-        ? await tx.category.findFirst({ where: { id: reference.id, isActive: true } })
-        : await tx.marca.findFirst({ where: { id: reference.id, isActive: true } });
-      if (!item) throw ApiException.badRequest(`La ${type === 'category' ? 'categoría' : 'marca'} seleccionada no existe`);
-      return item.id;
-    }
-
-    const name = reference.name?.trim();
-    if (!name) throw ApiException.badRequest(`La ${type === 'category' ? 'categoría' : 'marca'} es obligatoria`);
     const item = type === 'category'
-      ? await tx.category.upsert({ where: { name }, update: { isActive: true }, create: { name } })
-      : await tx.marca.upsert({ where: { name }, update: { isActive: true }, create: { name } });
+      ? await tx.category.findFirst({ where: { id: reference.id, isActive: true } })
+      : await tx.marca.findFirst({ where: { id: reference.id, isActive: true } });
+    if (!item) throw ApiException.badRequest(`La ${type === 'category' ? 'categoría' : 'marca'} seleccionada no existe`);
     return item.id;
   }
 
@@ -621,6 +675,19 @@ export class InventoryService {
       .some((code) => code === 'P2025' || code === 'P2023')
       || errorText.includes('invalid input syntax for type uuid')
       || errorText.includes('invalid value for argument');
+  }
+
+  private isRecordNotFoundError(error: unknown) {
+    if (typeof error !== 'object' || error === null) return false;
+    const knownError = error as {
+      code?: unknown;
+      originalCode?: unknown;
+      cause?: { code?: unknown; originalCode?: unknown };
+      meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+    };
+    return [knownError.code, knownError.originalCode, knownError.cause?.code,
+      knownError.cause?.originalCode, knownError.meta?.driverAdapterError?.cause?.originalCode]
+      .some((code) => code === 'P2025');
   }
 
   private serializeProduct<T extends { unitPrice: Prisma.Decimal }>(product: T): Omit<T, 'unitPrice'> & { unitPrice: string } {

@@ -1,30 +1,25 @@
 import { Type } from 'class-transformer';
 import {
-  IsISO8601,
-  IsOptional,
+  Allow,
   IsNotEmpty,
   IsNumber,
+  IsOptional,
   IsString,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { CatalogReferenceDto } from './catalog-reference.dto.js';
 
-export class CreateProductDto {
+export class ProductFieldsDto {
   @IsString()
-  @IsNotEmpty()
-  @MaxLength(50)
-  code!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(150)
+  @IsNotEmpty({ message: 'El nombre del producto es obligatorio' })
+  @MaxLength(150, { message: 'El nombre del producto no puede superar los 150 caracteres' })
   name!: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  @MaxLength(2000)
-  description!: string;
+  @MaxLength(2000, { message: 'La descripción no puede superar los 2000 caracteres' })
+  description?: string;
 
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 }, { message: 'El precio unitario debe ser un número con hasta dos decimales' })
@@ -39,8 +34,10 @@ export class CreateProductDto {
   brand!: CatalogReferenceDto;
 }
 
-export class UpdateProductDto extends CreateProductDto {
+export class CreateProductDto extends ProductFieldsDto {
+  // HU-03: la configuración inicial es opcional y comparte las reglas del
+  // endpoint dedicado de stock mínimo.
+  @Allow()
   @IsOptional()
-  @IsISO8601({ strict: true })
-  expectedUpdatedAt?: string;
+  minimumStock?: unknown;
 }

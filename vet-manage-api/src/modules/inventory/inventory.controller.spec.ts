@@ -87,6 +87,43 @@ describe('InventoryController RBAC (HU-01)', () => {
     expect(getProduct).toHaveBeenCalledWith('product-1');
   });
 
+  it('returns the server-generated product code and optional initial minimum stock on creation', async () => {
+    const product = { id: 'product-1', code: 'PR-042', name: 'Producto', unitPrice: '10', minimumStock: 0 };
+    const createProduct = vi.fn().mockResolvedValue(product);
+    const controller = new InventoryController({ createProduct } as never);
+
+    await expect(controller.createProduct({
+      name: 'Producto', description: 'Descripción', unitPrice: 10, minimumStock: 0,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    } as never)).resolves.toEqual({
+      statusCode: 201,
+      success: true,
+      message: 'Producto registrado correctamente',
+      data: product,
+    });
+    expect(createProduct).toHaveBeenCalledWith(expect.objectContaining({ minimumStock: 0 }));
+  });
+
+  it('passes the stock minimum with product edits through the existing update endpoint', async () => {
+    const updated = { id: 'product-1', code: 'PR-001', name: 'Producto', stock: 10, minimumStock: 0 };
+    const updateProduct = vi.fn().mockResolvedValue(updated);
+    const controller = new InventoryController({ updateProduct } as never);
+    const input = {
+      name: 'Producto', description: 'Descripción', unitPrice: 10,
+      minimumStock: 0, category: { id: 'category-1' }, brand: { id: 'brand-1' },
+      expectedUpdatedAt: '2026-11-19T00:00:00.000Z',
+    };
+
+    await expect(controller.updateProduct('product-1', input as never)).resolves.toMatchObject({
+      statusCode: 200,
+      success: true,
+      data: updated,
+    });
+    expect(updateProduct).toHaveBeenCalledOnce();
+    expect(updateProduct).toHaveBeenCalledWith('product-1', input);
+    expect(updated.code).toBe('PR-001');
+  });
+
   it('protects catalog writes with their specific management permission', () => {
     expect(permissionOf('createCategory')).toEqual(['inventory:manage-categories']);
     expect(permissionOf('updateCategory')).toEqual(['inventory:manage-categories']);

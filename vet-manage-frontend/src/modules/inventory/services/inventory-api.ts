@@ -1,6 +1,6 @@
 import { getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
 import type { ReturnableSaleItem, SaleReturnDraft, SaleReturnResult } from '../types';
-import type { BatchDetail, BatchEntryDraft, BatchEntryResult, BatchInventoryMovement, BatchStockAdjustmentDraft, BatchStockAdjustmentResult, BatchWriteOffDraft, BatchWriteOffResult, CatalogItem, ClinicalUseDraft, ClinicalUseResult, Consultation, ExpirationAlert, InventoryCategory, InventoryMovementsPage, Product, ProductDetail, ProductDraft, ProductSearchFilters, Promotion, PromotionDraft, Sale, SaleDraft } from '../types';
+import type { BatchDetail, BatchEntryDraft, BatchEntryResult, BatchInventoryMovement, BatchStockAdjustmentDraft, BatchStockAdjustmentResult, BatchWriteOffDraft, BatchWriteOffResult, CatalogItem, ClinicalUseDraft, ClinicalUseResult, Consultation, ExpirationAlert, InventoryCategory, InventoryMovementsPage, Product, ProductCreateDraft, ProductDetail, ProductDraft, ProductSearchFilters, Promotion, PromotionDraft, Sale, SaleDraft } from '../types';
 
 export const inventoryApi = {
   registerBatchWriteOff(draft: BatchWriteOffDraft) {
@@ -64,11 +64,8 @@ export const inventoryApi = {
   listBrands() {
     return getJson<CatalogItem[]>('/inventory/brands');
   },
-  createProduct(draft: ProductDraft) {
-    return postJson<Product, ProductDraft>('/inventory/products', {
-      ...draft,
-      unitPrice: draft.unitPrice,
-    });
+  createProduct(draft: ProductCreateDraft) {
+    return postJson<Product, ProductCreateDraft>('/inventory/products', draft);
   },
   updateProduct(id: string, draft: ProductDraft, expectedUpdatedAt: string) {
     return patchJson<Product, ProductDraft & { expectedUpdatedAt: string }>(
