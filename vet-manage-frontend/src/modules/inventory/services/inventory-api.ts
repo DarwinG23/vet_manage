@@ -1,6 +1,38 @@
 import { getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
 import type { ReturnableSaleItem, SaleReturnDraft, SaleReturnResult } from '../types';
-import type { BatchDetail, BatchEntryDraft, BatchEntryResult, BatchInventoryMovement, BatchStockAdjustmentDraft, BatchStockAdjustmentResult, BatchWriteOffDraft, BatchWriteOffResult, CatalogItem, ClinicalUseDraft, ClinicalUseResult, Consultation, ExpirationAlert, InventoryCategory, InventoryMovementsPage, Product, ProductCreateDraft, ProductDetail, ProductDraft, ProductSearchFilters, Promotion, PromotionDraft, Sale, SaleDraft } from '../types';
+import type { BatchDetail, BatchEntryDraft, BatchEntryResult, BatchInventoryMovement, BatchStockAdjustmentDraft, BatchStockAdjustmentResult, BatchWriteOffDraft, BatchWriteOffResult, CatalogItem, ClinicalUseDraft, ClinicalUseResult, Consultation, ExpirationAlert, InventoryCategory, InventoryMovementsPage, LowStockAlert, Product, ProductCreateDraft, ProductDetail, ProductDraft, ProductSearchFilters, Promotion, PromotionDraft, Sale, SaleDraft } from '../types';
+
+function parseLowStockAlerts(payload: unknown): LowStockAlert[] {
+  if (!Array.isArray(payload)) throw new Error('La respuesta de alertas de stock no es válida');
+
+  const ids = new Set<string>();
+  const alerts: LowStockAlert[] = [];
+  for (const item of payload) {
+    if (typeof item !== 'object' || item === null) {
+      throw new Error('La respuesta de alertas de stock no es válida');
+    }
+    const alert = item as Record<string, unknown>;
+    const valid = typeof alert.id === 'string' && alert.id.trim().length > 0
+      && typeof alert.code === 'string' && alert.code.trim().length > 0
+      && typeof alert.name === 'string' && alert.name.trim().length > 0
+      && Number.isSafeInteger(alert.availableStock) && Number(alert.availableStock) >= 0
+      && Number.isSafeInteger(alert.minimumStock) && Number(alert.minimumStock) >= 0;
+    if (!valid) throw new Error('La respuesta de alertas de stock no es válida');
+
+    // Una respuesta inconsistente no debe hacer que se muestre un producto sin alerta.
+    if (Number(alert.availableStock) > Number(alert.minimumStock) || ids.has(alert.id as string)) continue;
+    ids.add(alert.id as string);
+    alerts.push({
+      id: alert.id as string,
+      code: alert.code as string,
+      name: alert.name as string,
+      availableStock: alert.availableStock as number,
+      minimumStock: alert.minimumStock as number,
+    });
+  }
+
+  return alerts;
+}
 
 export const inventoryApi = {
   registerBatchWriteOff(draft: BatchWriteOffDraft) {
@@ -30,6 +62,10 @@ export const inventoryApi = {
   },
   listExpirationAlerts() {
     return getJson<ExpirationAlert[]>('/inventory/expiration-alerts');
+  },
+  // HU-04: el backend devuelve únicamente productos activos con stock <= mínimo.
+  async listLowStockAlerts() {
+    return parseLowStockAlerts(await getJson<unknown>('/inventory/low-stock-alerts'));
   },
   updateBatchExpiration(id: string, expirationDate: string) {
     return patchJson<{ lotId: string; expirationDate: string }, { expirationDate: string }>(

@@ -205,6 +205,42 @@ describe('inventoryApi.listProducts', () => {
   });
 });
 
+describe('inventoryApi.listLowStockAlerts (HU-04)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('consulta el endpoint de alertas y conserva el contrato de existencias', async () => {
+    const alerts = [{
+      id: 'product-1', code: 'PR-001', name: 'Alimento para perro', availableStock: 8, minimumStock: 10,
+    }];
+    vi.mocked(getJson).mockResolvedValue(alerts as never);
+
+    await expect(inventoryApi.listLowStockAlerts()).resolves.toEqual(alerts);
+    expect(getJson).toHaveBeenCalledWith('/inventory/low-stock-alerts');
+  });
+
+  it('elimina entradas repetidas y no presenta productos por encima del mínimo', async () => {
+    const alert = { id: 'product-1', code: 'PR-001', name: 'Alimento', availableStock: 10, minimumStock: 10 };
+    vi.mocked(getJson).mockResolvedValue([
+      alert,
+      { ...alert },
+      { id: 'product-2', code: 'PR-002', name: 'Arena', availableStock: 15, minimumStock: 10 },
+    ] as never);
+
+    await expect(inventoryApi.listLowStockAlerts()).resolves.toEqual([alert]);
+  });
+
+  it.each([
+    ['una respuesta que no es una lista', null],
+    ['un producto sin identificador', [{ code: 'PR-001', name: 'Alimento', availableStock: 8, minimumStock: 10 }]],
+    ['stock mínimo no configurado', [{ id: 'product-1', code: 'PR-001', name: 'Alimento', availableStock: 0, minimumStock: null }]],
+    ['una cantidad negativa', [{ id: 'product-1', code: 'PR-001', name: 'Alimento', availableStock: -1, minimumStock: 10 }]],
+  ])('rechaza de forma segura %s', async (_description, response) => {
+    vi.mocked(getJson).mockResolvedValue(response as never);
+
+    await expect(inventoryApi.listLowStockAlerts()).rejects.toThrow('La respuesta de alertas de stock no es válida');
+  });
+});
+
 describe('inventoryApi promotions (HU-13)', () => {
   beforeEach(() => vi.clearAllMocks());
 
