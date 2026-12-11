@@ -67,6 +67,14 @@ export class InventoryController {
     return success(productos, productos.length === 0 ? 'No se encontraron productos' : undefined);
   }
 
+  // HU-04: consulta protegida con el permiso de lectura de inventario.
+  @Get('low-stock-alerts')
+  @RequirePermissions('inventory:read')
+  async listLowStockAlerts() {
+    const alerts = await this.inventoryService.listLowStockAlerts();
+    return success(alerts, alerts.length === 0 ? 'No hay productos con alertas de stock bajo' : undefined);
+  }
+
   @Get('expiration-alerts')
   @RequirePermissions('inventory:read')
   async listExpirationAlerts() {

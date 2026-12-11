@@ -17,6 +17,30 @@ describe('InventoryController RBAC (HU-01)', () => {
     for (const method of ['listCategories', 'listBrands', 'listProducts', 'getProduct']) {
       expect(permissionOf(method), method).toEqual(['inventory:read']);
     }
+    expect(permissionOf('listLowStockAlerts')).toEqual(['inventory:read']);
+  });
+
+  it('protects low stock alerts with JWT and inventory:read', () => {
+    const handler = Object.getOwnPropertyDescriptor(InventoryController.prototype, 'listLowStockAlerts')?.value;
+
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([JwtAuthGuard, PermissionsGuard]);
+  });
+
+  it('returns low stock alerts in the standard response envelope, including an empty list', async () => {
+    const alerts = [{ id: 'product-1', code: 'PR-001', name: 'Alimento', availableStock: 8, minimumStock: 10 }];
+    const listLowStockAlerts = vi.fn().mockResolvedValueOnce(alerts).mockResolvedValueOnce([]);
+    const controller = new InventoryController({ listLowStockAlerts } as never);
+
+    await expect(controller.listLowStockAlerts()).resolves.toEqual({
+      statusCode: 200, success: true, message: 'Operación realizada correctamente', data: alerts,
+    });
+    await expect(controller.listLowStockAlerts()).resolves.toEqual({
+      statusCode: 200,
+      success: true,
+      message: 'No hay productos con alertas de stock bajo',
+      data: [],
+    });
+    expect(listLowStockAlerts).toHaveBeenCalledTimes(2);
   });
 
   it('protects lot movement history with inventory:read and adjustments with inventory:adjust-stock', () => {
