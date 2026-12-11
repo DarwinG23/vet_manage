@@ -137,6 +137,14 @@ export type ExpirationAlert = {
   label: 'Próximo a caducar' | 'Caducado';
 };
 
+export type LowStockAlert = {
+  id: string;
+  code: string;
+  name: string;
+  availableStock: number;
+  minimumStock: number;
+};
+
 export type BatchWriteOffDraft = {
   batchId: string;
   quantity: number;

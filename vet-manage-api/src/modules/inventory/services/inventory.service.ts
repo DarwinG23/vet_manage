@@ -135,6 +135,33 @@ export class InventoryService {
     return productos.map((producto) => this.serializeProduct(producto));
   }
 
+  // HU-04: Product.stock es la existencia total que expone HU-20 y que los
+  // movimientos mantienen sincronizada con los lotes. NULL significa que HU-03
+  // aún no configuró un umbral, por lo que ese producto no genera alertas.
+  async listLowStockAlerts() {
+    const products = await this.prisma.product.findMany({
+      where: { isActive: true, minimumStock: { not: null } },
+      select: { id: true, code: true, name: true, stock: true, minimumStock: true },
+      orderBy: [{ code: 'asc' }, { id: 'asc' }],
+    });
+
+    const seenProductIds = new Set<string>();
+    return products.flatMap((product) => {
+      if (product.minimumStock === null || product.stock > product.minimumStock || seenProductIds.has(product.id)) {
+        return [];
+      }
+
+      seenProductIds.add(product.id);
+      return [{
+        id: product.id,
+        code: product.code,
+        name: product.name,
+        availableStock: product.stock,
+        minimumStock: product.minimumStock,
+      }];
+    });
+  }
+
   async listExpirationAlerts(referenceDate = new Date()) {
     const batches = await this.prisma.batch.findMany({
       where: {

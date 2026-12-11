@@ -17,6 +17,7 @@ import { BatchWriteOffPage } from '../modules/inventory/pages/batch-write-off-pa
 import { PromotionCreatePage } from '../modules/inventory/pages/promotion-create-page';
 import { ClinicalUsePage } from '../modules/inventory/pages/clinical-use-page';
 import { InventoryMovementsPage } from '../modules/inventory/pages/inventory-movements-page';
+import { LowStockAlertsPage } from '../modules/inventory/pages/low-stock-alerts-page';
 import { PatientsPage } from '../modules/pets/pages/patients-page';
 import { CatalogPage } from '../modules/inventory/pages/catalog-page';
 import { ProductDetailPage } from '../modules/inventory/pages/product-detail-page';
@@ -57,6 +58,7 @@ const router = createBrowserRouter(
           <Route path="appointments" element={<ComingSoonPage />} />
           {schedulingRoutes}
           <Route path="inventory/products" element={<RequirePermission permission="inventory:read"><ProductsPage /></RequirePermission>} />
+          <Route path="inventory/low-stock-alerts" element={<RequirePermission permission="inventory:read"><LowStockAlertsPage /></RequirePermission>} />
           <Route path="inventory/products/new" element={<RequirePermission permission="inventory:manage-products"><ProductFormPage /></RequirePermission>} />
           <Route path="inventory/products/:id/edit" element={<RequirePermission permission="inventory:manage-products"><ProductFormPage /></RequirePermission>} />
           <Route path="inventory/categories" element={<RequirePermission permission="inventory:read"><CatalogPage type="category" /></RequirePermission>} />
