@@ -106,6 +106,29 @@ export class SuppliersRepository {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
+  async activate(id: string): Promise<SupplierRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize status changes for this supplier; a concurrent activation
+      // re-reads the committed active state after acquiring the same row lock.
+      const [supplier] = await tx.$queryRaw<Array<{ id: string; isActive: boolean }>>(
+        Prisma.sql`SELECT "id", "is_active" AS "isActive"
+          FROM "suppliers"
+          WHERE "id" = ${id}::uuid
+          FOR NO KEY UPDATE`,
+      );
+      if (!supplier) throw ApiException.notFound('Proveedor no encontrado');
+      if (supplier.isActive) {
+        throw new ApiException('El proveedor ya está activo', 409, [], 'SUPPLIER_ALREADY_ACTIVE');
+      }
+
+      return tx.supplier.update({
+        where: { id },
+        data: { isActive: true },
+        select: this.supplierSelection,
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
   private get supplierSelection() {
     return {
       id: true,

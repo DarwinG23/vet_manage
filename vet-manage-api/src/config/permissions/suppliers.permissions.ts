@@ -8,4 +8,5 @@ export const SUPPLIERS_PERMISSIONS = define([
   ['suppliers:read', 'Consultar proveedores'],
   ['suppliers:update', 'Actualizar proveedores'],
   ['suppliers:deactivate', 'Desactivar proveedores'],
+  ['suppliers:activate', 'Activar proveedores'],
 ]);

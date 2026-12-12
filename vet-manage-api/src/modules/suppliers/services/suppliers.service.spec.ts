@@ -55,6 +55,7 @@ function build() {
       _id: string,
       _hasPendingOrders: (tx: Prisma.TransactionClient) => Promise<boolean>,
     ) => supplier({ isActive: false, updatedAt: new Date('2026-11-20T11:00:00.000Z') })),
+    activate: vi.fn(async () => supplier({ isActive: true, updatedAt: new Date('2026-11-20T11:00:00.000Z') })),
   };
   const purchaseOrders = {
     hasPendingOrders: vi.fn(async (_id: string, _tx?: Prisma.TransactionClient) => false),
@@ -191,6 +192,27 @@ describe('SuppliersService', () => {
       ruc: '0012345678001',
       isActive: true,
     });
+  });
+
+  it('activa el proveedor mediante la operación específica del repositorio', async () => {
+    await expect(ctx.service.activate(SUPPLIER_ID)).resolves.toMatchObject({
+      id: SUPPLIER_ID,
+      businessName: 'Distribuidora Vet',
+      ruc: '0012345678001',
+      isActive: true,
+    });
+    expect(ctx.repository.activate).toHaveBeenCalledWith(SUPPLIER_ID);
+    expect(ctx.repository.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new ApiException('Proveedor no encontrado', 404), 404],
+    [new ApiException('El proveedor ya está activo', 409, [], 'SUPPLIER_ALREADY_ACTIVE'), 409],
+  ])('propaga errores controlados de activación sin cambiar datos', async (failure, statusCode) => {
+    ctx.repository.activate.mockRejectedValueOnce(failure);
+
+    await expect(ctx.service.activate(SUPPLIER_ID)).rejects.toMatchObject({ statusCode });
+    expect(ctx.repository.update).not.toHaveBeenCalled();
   });
 
   it('no convierte errores de base no relacionados en conflictos de RUC', async () => {

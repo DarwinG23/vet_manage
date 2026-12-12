@@ -4,7 +4,11 @@ import { Link } from 'react-router-dom';
 import { useToast } from '../../../common/components/toast-context';
 import { suppliersApi } from '../services/suppliers-api';
 import type { SupplierListResponse, SupplierStatusFilter } from '../types';
-import { supplierApiErrorMessage, supplierDeactivationErrorMessage } from '../schemas/supplier';
+import {
+  supplierActivationErrorMessage,
+  supplierApiErrorMessage,
+  supplierDeactivationErrorMessage,
+} from '../schemas/supplier';
 import { useAuth } from '../../auth/auth-context';
 import './suppliers-page.css';
 
@@ -15,6 +19,7 @@ export function SuppliersPage() {
   const { confirm, showToast } = useToast();
   const canCreate = hasPermission('suppliers:create');
   const canUpdate = hasPermission('suppliers:update');
+  const canActivate = hasPermission('suppliers:activate');
   const canDeactivate = hasPermission('suppliers:deactivate');
   const [suppliers, setSuppliers] = useState<SupplierListResponse | null>(null);
   const [searchDraft, setSearchDraft] = useState('');
@@ -24,7 +29,9 @@ export function SuppliersPage() {
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [activatingId, setActivatingId] = useState<string | null>(null);
   const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
+  const activationInFlight = useRef(false);
   const deactivationInFlight = useRef(false);
 
   useEffect(() => {
@@ -118,6 +125,49 @@ export function SuppliersPage() {
     }
   }
 
+  async function activateSupplier(supplier: SupplierListResponse['items'][number]) {
+    if (!canActivate || supplier.isActive || activationInFlight.current) return;
+
+    activationInFlight.current = true;
+    setActivatingId(supplier.id);
+    try {
+      const accepted = await confirm(
+        `¿Confirma que desea activar a ${supplier.businessName}? Volverá a estar disponible para nuevas órdenes de compra. Sus datos e historial se conservarán`,
+        'Sí, activar',
+        'success',
+        'Cancelar',
+      );
+      if (!accepted) return;
+
+      const updated = await suppliersApi.activate(supplier.id);
+      const removesFromInactiveFilter = filters.status === 'INACTIVE';
+      const nextTotal = Math.max(0, (suppliers?.total ?? 0) - (removesFromInactiveFilter ? 1 : 0));
+      const nextTotalPages = nextTotal === 0 ? 0 : Math.ceil(nextTotal / PAGE_SIZE);
+
+      setSuppliers((current) => {
+        if (!current) return current;
+        return {
+          ...current,
+          items: removesFromInactiveFilter
+            ? current.items.filter((item) => item.id !== updated.id)
+            : current.items.map((item) => item.id === updated.id ? updated : item),
+          total: Math.max(0, current.total - (removesFromInactiveFilter ? 1 : 0)),
+          totalPages: removesFromInactiveFilter ? nextTotalPages : current.totalPages,
+        };
+      });
+      if (removesFromInactiveFilter && page > Math.max(1, nextTotalPages)) {
+        setPage(Math.max(1, nextTotalPages));
+      }
+      setReload((value) => value + 1);
+      showToast('Proveedor activado correctamente', 'success');
+    } catch (cause) {
+      showToast(supplierActivationErrorMessage(cause), 'error');
+    } finally {
+      activationInFlight.current = false;
+      setActivatingId(null);
+    }
+  }
+
   return (
     <section className="inventory-page suppliers-page">
       <div className="page-heading">
@@ -187,7 +237,7 @@ export function SuppliersPage() {
                     <th scope="col">Razón social</th>
                     <th scope="col">RUC</th>
                     <th scope="col">Estado</th>
-                    {(canUpdate || canDeactivate) && <th scope="col">Acciones</th>}
+                    {(canUpdate || canActivate || canDeactivate) && <th scope="col">Acciones</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -200,7 +250,7 @@ export function SuppliersPage() {
                           {supplier.isActive ? 'Activo' : 'Inactivo'}
                         </span>
                       </td>
-                      {(canUpdate || canDeactivate) && (
+                      {(canUpdate || canActivate || canDeactivate) && (
                         <td>
                           <div className="supplier-row-actions">
                             {canUpdate && (
@@ -221,6 +271,17 @@ export function SuppliersPage() {
                                 onClick={() => void deactivateSupplier(supplier)}
                               >
                                 {deactivatingId === supplier.id ? 'Procesando…' : 'Desactivar'}
+                              </button>
+                            )}
+                            {canActivate && !supplier.isActive && (
+                              <button
+                                className="button button--ghost button--small"
+                                type="button"
+                                aria-label={`Activar proveedor ${supplier.businessName}`}
+                                disabled={activatingId !== null}
+                                onClick={() => void activateSupplier(supplier)}
+                              >
+                                {activatingId === supplier.id ? 'Activando…' : 'Activar'}
                               </button>
                             )}
                           </div>

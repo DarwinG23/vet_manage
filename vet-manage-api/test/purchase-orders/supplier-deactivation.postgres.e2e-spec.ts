@@ -10,7 +10,7 @@ import { SuppliersService } from '../../src/modules/suppliers/services/suppliers
 // Opt-in only. Never fall back to the application's DATABASE_URL.
 const connectionString = process.env.SUPPLIER_TEST_DATABASE_URL;
 
-describe.skipIf(!connectionString)('HU-26 supplier deactivation with isolated PostgreSQL', () => {
+describe.skipIf(!connectionString)('HU-26 supplier status changes with isolated PostgreSQL', () => {
   let prisma: PrismaClient;
   let suppliers: SuppliersService;
   let purchaseOrders: PurchaseOrdersService;
@@ -164,6 +164,51 @@ describe.skipIf(!connectionString)('HU-26 supplier deactivation with isolated Po
     });
     await expect(prisma.supplier.findUniqueOrThrow({ where: { id: supplierId } }))
       .resolves.toEqual(inactiveBefore);
+  });
+
+  it('reactiva conservando los datos y el historial, y permite seleccionar el proveedor en HU-27', async () => {
+    const receivedOrder = await createOrder();
+    await prisma.purchaseOrderItem.updateMany({
+      where: { purchaseOrderId: receivedOrder.id },
+      data: { receivedQuantity: 2 },
+    });
+    await prisma.purchaseOrder.update({ where: { id: receivedOrder.id }, data: { status: 'RECEIVED' } });
+    const before = await prisma.supplier.findUniqueOrThrow({ where: { id: supplierId } });
+    await prisma.supplier.update({ where: { id: supplierId }, data: { isActive: false } });
+
+    await expect(suppliers.activate(supplierId)).resolves.toMatchObject({
+      id: supplierId,
+      businessName: before.businessName,
+      ruc: before.ruc,
+      isActive: true,
+    });
+    await expect(createOrder()).resolves.toMatchObject({
+      status: 'PENDING',
+      supplier: { id: supplierId, businessName: before.businessName, ruc: before.ruc },
+    });
+    await expect(prisma.purchaseOrder.findUniqueOrThrow({ where: { id: receivedOrder.id } }))
+      .resolves.toMatchObject({ supplierId, status: 'RECEIVED' });
+  });
+
+  it('serializa dos activaciones simultáneas: una activa y la repetida recibe conflicto', async () => {
+    await prisma.supplier.update({ where: { id: supplierId }, data: { isActive: false } });
+
+    const results = await Promise.allSettled([
+      suppliers.activate(supplierId),
+      suppliers.activate(supplierId),
+    ]);
+    const supplier = await prisma.supplier.findUniqueOrThrow({ where: { id: supplierId } });
+
+    expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find(({ status }) => status === 'rejected')).toMatchObject({
+      status: 'rejected',
+      reason: { statusCode: 409, code: 'SUPPLIER_ALREADY_ACTIVE' },
+    });
+    expect(supplier).toMatchObject({
+      id: supplierId,
+      businessName: `${prefix}-supplier`,
+      isActive: true,
+    });
   });
 
   it('serializa la creación de una orden con la desactivación concurrente', async () => {

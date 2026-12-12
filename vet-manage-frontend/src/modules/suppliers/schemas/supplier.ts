@@ -50,6 +50,23 @@ export function supplierDeactivationErrorMessage(cause: unknown): string {
   return 'Ocurrió un error inesperado al desactivar el proveedor. Inténtelo nuevamente.';
 }
 
+export function supplierActivationErrorMessage(cause: unknown): string {
+  if (cause instanceof ApiError) {
+    if (cause.status === 401) return 'La sesión venció o ya no está disponible. Inicie sesión nuevamente.';
+    if (cause.status === 403) return 'No tiene permiso para activar proveedores.';
+    if (cause.status === 404) return 'El proveedor ya no existe. Actualice el listado.';
+    if (cause.code === 'SUPPLIER_ALREADY_ACTIVE') return 'El proveedor ya está activo.';
+    if (cause.status >= 500) return 'El servidor no pudo activar el proveedor. Inténtelo nuevamente más tarde.';
+    if (cause.status === 409) return cause.message || 'No se pudo activar el proveedor por su estado actual.';
+    return cause.message || 'No se pudo activar el proveedor.';
+  }
+
+  if (cause instanceof TypeError || (cause instanceof Error && /fetch|network|conexión/i.test(cause.message))) {
+    return 'Error de conexión. Verifique su conexión e inténtelo nuevamente.';
+  }
+  return 'Ocurrió un error inesperado al activar el proveedor. Inténtelo nuevamente.';
+}
+
 export function supplierApiFieldErrors(cause: unknown): SupplierFieldErrors {
   if (cause instanceof ApiError && cause.status === 409) {
     return { ruc: cause.message || 'El RUC ya está registrado.' };

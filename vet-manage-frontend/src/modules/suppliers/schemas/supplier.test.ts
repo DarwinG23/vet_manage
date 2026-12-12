@@ -4,6 +4,7 @@ import {
   buildSupplierInput,
   supplierApiErrorMessage,
   supplierApiFieldErrors,
+  supplierActivationErrorMessage,
   supplierDeactivationErrorMessage,
   SUPPLIER_RUC_FORMAT_ERROR,
   validateSupplierDraft,
@@ -58,5 +59,16 @@ describe('supplier form rules', () => {
     [new TypeError('Failed to fetch'), 'Error de conexión. Verifique su conexión e inténtelo nuevamente.'],
   ])('describe el error de desactivación con su causa', (cause, expected) => {
     expect(supplierDeactivationErrorMessage(cause)).toBe(expected);
+  });
+
+  it.each([
+    [new ApiError('Activo', 409, { code: 'SUPPLIER_ALREADY_ACTIVE' }), 'El proveedor ya está activo.'],
+    [new ApiError('No autenticado', 401), 'La sesión venció o ya no está disponible. Inicie sesión nuevamente.'],
+    [new ApiError('Sin permiso', 403), 'No tiene permiso para activar proveedores.'],
+    [new ApiError('No encontrado', 404), 'El proveedor ya no existe. Actualice el listado.'],
+    [new TypeError('Failed to fetch'), 'Error de conexión. Verifique su conexión e inténtelo nuevamente.'],
+    [new ApiError('Internal server error', 500), 'El servidor no pudo activar el proveedor. Inténtelo nuevamente más tarde.'],
+  ])('describe el error de activación con su causa', (cause, expected) => {
+    expect(supplierActivationErrorMessage(cause)).toBe(expected);
   });
 });

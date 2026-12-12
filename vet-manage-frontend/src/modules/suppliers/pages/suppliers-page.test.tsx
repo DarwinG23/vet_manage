@@ -18,6 +18,7 @@ vi.mock('../services/suppliers-api', () => ({
     create: vi.fn(),
     update: vi.fn(),
     deactivate: vi.fn(),
+    activate: vi.fn(),
   },
 }));
 
@@ -88,6 +89,7 @@ describe('SuppliersPage', () => {
     vi.clearAllMocks();
     vi.mocked(suppliersApi.list).mockResolvedValue(firstPage);
     vi.mocked(suppliersApi.deactivate).mockResolvedValue({ ...activeSupplier, isActive: false });
+    vi.mocked(suppliersApi.activate).mockResolvedValue({ ...inactiveSupplier, isActive: true });
   });
 
   it('muestra razón social, RUC y estados Activo/Inactivo', async () => {
@@ -153,11 +155,15 @@ describe('SuppliersPage', () => {
     expect(await screen.findByText('Distribuidora Activa')).toBeInTheDocument();
   });
 
-  it('muestra Desactivar solo a usuarios autorizados y solo para proveedores activos', async () => {
-    const authorized = renderSuppliersPage((permission) => permission === 'suppliers:deactivate');
+  it('muestra cada acción solo al permiso correspondiente y al estado que permite', async () => {
+    const authorized = renderSuppliersPage((permission) =>
+      permission === 'suppliers:deactivate' || permission === 'suppliers:activate',
+    );
 
     expect(await screen.findByRole('button', { name: 'Desactivar proveedor Distribuidora Activa' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Desactivar proveedor Distribuidora Inactiva' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Activar proveedor Distribuidora Inactiva' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Activar proveedor Distribuidora Activa' })).not.toBeInTheDocument();
     authorized.unmount();
 
     renderSuppliersPage((permission) => permission === 'suppliers:read');
@@ -167,6 +173,7 @@ describe('SuppliersPage', () => {
     expect(screen.queryByRole('link', { name: 'Editar proveedor Distribuidora Activa' })).not.toBeInTheDocument();
     expect(screen.queryByText('Desactivación pendiente')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /desactivar/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /activar/i })).not.toBeInTheDocument();
   });
 
   it('permite cancelar la confirmación sin enviar PATCH ni mostrar éxito', async () => {
@@ -184,6 +191,109 @@ describe('SuppliersPage', () => {
     );
     expect(suppliersApi.deactivate).not.toHaveBeenCalled();
     expect(showToast).not.toHaveBeenCalledWith('Proveedor desactivado correctamente.', 'success');
+  });
+
+  it('permite cancelar la activación sin enviar PATCH y conserva el estado inactivo', async () => {
+    const { confirm, showToast } = renderSuppliersPage();
+    confirm.mockResolvedValueOnce(false);
+
+    await screen.findByText('Distribuidora Inactiva');
+    await userEvent.click(screen.getByRole('button', { name: 'Activar proveedor Distribuidora Inactiva' }));
+
+    expect(confirm).toHaveBeenCalledWith(
+      '¿Confirma que desea activar a Distribuidora Inactiva? Volverá a estar disponible para nuevas órdenes de compra. Sus datos e historial se conservarán',
+      'Sí, activar',
+      'success',
+      'Cancelar',
+    );
+    expect(suppliersApi.activate).not.toHaveBeenCalled();
+    expect(screen.getByText('Inactivo')).toBeInTheDocument();
+    expect(showToast).not.toHaveBeenCalledWith('Proveedor activado correctamente', 'success');
+  });
+
+  it('activa solo después de una respuesta exitosa y actualiza la fila', async () => {
+    const updated = { ...inactiveSupplier, isActive: true };
+    vi.mocked(suppliersApi.list)
+      .mockResolvedValueOnce(firstPage)
+      .mockResolvedValueOnce({ ...firstPage, items: [activeSupplier, updated] });
+    vi.mocked(suppliersApi.activate).mockResolvedValueOnce(updated);
+    const { showToast } = renderSuppliersPage();
+
+    await screen.findByText('Distribuidora Inactiva');
+    await userEvent.click(screen.getByRole('button', { name: 'Activar proveedor Distribuidora Inactiva' }));
+
+    await waitFor(() => expect(suppliersApi.activate).toHaveBeenCalledOnce());
+    expect(suppliersApi.activate).toHaveBeenCalledWith(inactiveSupplier.id);
+    expect(await screen.findAllByText('Activo')).toHaveLength(2);
+    expect(showToast).toHaveBeenCalledWith('Proveedor activado correctamente', 'success');
+    expect(suppliersApi.list).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [new ApiError('Unauthenticated', 401), 'La sesión venció o ya no está disponible. Inicie sesión nuevamente.'],
+    [new ApiError('Forbidden', 403), 'No tiene permiso para activar proveedores.'],
+    [new ApiError('Missing', 404), 'El proveedor ya no existe. Actualice el listado.'],
+    [new ApiError('Active', 409, { code: 'SUPPLIER_ALREADY_ACTIVE' }), 'El proveedor ya está activo.'],
+    [new TypeError('Failed to fetch'), 'Error de conexión. Verifique su conexión e inténtelo nuevamente.'],
+    [new ApiError('Internal server error', 500), 'El servidor no pudo activar el proveedor. Inténtelo nuevamente más tarde.'],
+  ])('muestra el error específico al activar y permite reintentar', async (failure, message) => {
+    vi.mocked(suppliersApi.activate).mockRejectedValueOnce(failure);
+    const { showToast } = renderSuppliersPage();
+
+    await screen.findByText('Distribuidora Inactiva');
+    await userEvent.click(screen.getByRole('button', { name: 'Activar proveedor Distribuidora Inactiva' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(message, 'error'));
+
+    expect(screen.getByText('Inactivo')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Activar proveedor Distribuidora Inactiva' })).toBeEnabled();
+    vi.mocked(suppliersApi.activate).mockResolvedValueOnce({ ...inactiveSupplier, isActive: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Activar proveedor Distribuidora Inactiva' }));
+    await waitFor(() => expect(suppliersApi.activate).toHaveBeenCalledTimes(2));
+  });
+
+  it('evita activaciones duplicadas y muestra éxito solo después de la respuesta', async () => {
+    let finishRequest!: (result: SupplierListResponse['items'][number]) => void;
+    vi.mocked(suppliersApi.activate).mockReturnValueOnce(new Promise((resolve) => { finishRequest = resolve; }));
+    const { confirm, showToast } = renderSuppliersPage();
+    let approve!: (accepted: boolean) => void;
+    confirm.mockReturnValueOnce(new Promise((resolve) => { approve = resolve; }));
+
+    await screen.findByText('Distribuidora Inactiva');
+    await userEvent.click(screen.getByRole('button', { name: 'Activar proveedor Distribuidora Inactiva' }));
+    const processingButton = screen.getByRole('button', { name: 'Activar proveedor Distribuidora Inactiva' });
+    expect(processingButton).toBeDisabled();
+    expect(processingButton).toHaveTextContent('Activando…');
+    expect(suppliersApi.activate).not.toHaveBeenCalled();
+    approve(true);
+
+    await waitFor(() => expect(suppliersApi.activate).toHaveBeenCalledOnce());
+    expect(showToast).not.toHaveBeenCalledWith('Proveedor activado correctamente', 'success');
+    finishRequest({ ...inactiveSupplier, isActive: true });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Proveedor activado correctamente', 'success'));
+  });
+
+  it('retira el proveedor activado del filtro de inactivos y conserva búsqueda y página', async () => {
+    vi.mocked(suppliersApi.list)
+      .mockResolvedValueOnce(firstPage)
+      .mockResolvedValueOnce({ items: [inactiveSupplier], page: 1, pageSize: 10, total: 1, totalPages: 1 })
+      .mockResolvedValueOnce({ items: [], page: 1, pageSize: 10, total: 0, totalPages: 0 });
+    vi.mocked(suppliersApi.activate).mockResolvedValueOnce({ ...inactiveSupplier, isActive: true });
+    renderSuppliersPage();
+
+    await screen.findByText('Distribuidora Inactiva');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar por razón social o RUC' }), 'Distribuidora');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Estado' }), 'INACTIVE');
+    await userEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+    await screen.findByText('Página 1 de 1');
+    await userEvent.click(screen.getByRole('button', { name: 'Activar proveedor Distribuidora Inactiva' }));
+
+    expect(await screen.findByText('No hay resultados para estos filtros')).toBeInTheDocument();
+    expect(suppliersApi.list).toHaveBeenLastCalledWith({
+      page: 1,
+      pageSize: 10,
+      search: 'Distribuidora',
+      status: 'INACTIVE',
+    });
   });
 
   it('desactiva solo tras confirmar y actualiza el proveedor mostrado', async () => {
