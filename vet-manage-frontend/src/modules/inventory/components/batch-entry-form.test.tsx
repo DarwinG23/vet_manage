@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { BatchEntryForm } from './batch-entry-form';
 import type { BatchEntryDraft, Product } from '../types';
+import { BATCH_ENTRY_MESSAGES as M, getFirstAllowedExpirationDate, getLocalTodayString } from '../schemas/batch-entry';
 
 const products: Product[] = [{
   id: 'p-1', code: 'PR-001', name: 'Alimento para perro', description: null, unitPrice: '25.50', stock: 10, minimumStock: null,
@@ -17,7 +18,7 @@ function setup(onSubmit = vi.fn<(draft: BatchEntryDraft) => Promise<void>>(async
   return onSubmit;
 }
 
-async function fill({ product = true, code = 'L-2026-001', date = '2027-10-23', quantity = '50' }: Values = {}) {
+async function fill({ product = true, code = 'L-2026-001', date = getFirstAllowedExpirationDate(), quantity = '50' }: Values = {}) {
   if (product) await userEvent.selectOptions(screen.getByLabelText(/producto/i), 'p-1');
   if (code) await userEvent.type(screen.getByLabelText(/código del lote/i), code);
   if (date) fireEvent.change(screen.getByLabelText(/fecha de caducidad/i), { target: { value: date } });
@@ -30,12 +31,55 @@ describe('BatchEntryForm (HU-02)', () => {
     const onSubmit = setup();
     await fill();
 
-    expect(onSubmit).toHaveBeenCalledWith({ productId: 'p-1', code: 'L-2026-001', expirationDate: '2027-10-23', initialQuantity: 50 });
+    expect(onSubmit).toHaveBeenCalledWith({ productId: 'p-1', code: 'L-2026-001', expirationDate: getFirstAllowedExpirationDate(), initialQuantity: 50 });
   });
 
   it('muestra las existencias actuales de cada producto en el selector', () => {
     setup();
     expect(screen.getByRole('option', { name: /Alimento para perro \(Existencias: 10\)/ })).toBeInTheDocument();
+  });
+
+  it('configura el calendario desde mañana y muestra errores distintos para hoy y fechas vencidas', async () => {
+    const onSubmit = setup();
+    const date = screen.getByLabelText(/fecha de caducidad/i);
+    const today = getLocalTodayString();
+    const yesterdayValue = new Date(`${today}T00:00:00.000Z`);
+    yesterdayValue.setUTCDate(yesterdayValue.getUTCDate() - 1);
+    const yesterday = yesterdayValue.toISOString().slice(0, 10);
+
+    expect(date).toHaveAttribute('min', getFirstAllowedExpirationDate());
+
+    await fill({ date: today });
+    expect(await screen.findByText(M.expirationToday)).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await userEvent.clear(screen.getByLabelText(/fecha de caducidad/i));
+    fireEvent.change(screen.getByLabelText(/fecha de caducidad/i), { target: { value: yesterday } });
+    await userEvent.click(screen.getByRole('button', { name: /registrar entrada/i }));
+    expect(await screen.findByText(M.expirationExpired)).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('permite corregir una fecha inválida y registrar la entrada sin perder los demás campos', async () => {
+    const onSubmit = setup();
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayText = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+    await fill({ date: yesterdayText });
+    expect(await screen.findByText(M.expirationExpired)).toBeInTheDocument();
+    expect(screen.getByLabelText(/código del lote/i)).toHaveValue('L-2026-001');
+    expect(screen.getByLabelText(/cantidad inicial/i)).toHaveValue('50');
+
+    fireEvent.change(screen.getByLabelText(/fecha de caducidad/i), { target: { value: getFirstAllowedExpirationDate() } });
+    await userEvent.click(screen.getByRole('button', { name: /registrar entrada/i }));
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      productId: 'p-1',
+      code: 'L-2026-001',
+      expirationDate: getFirstAllowedExpirationDate(),
+      initialQuantity: 50,
+    });
+    expect(screen.queryByText(M.expirationExpired)).not.toBeInTheDocument();
   });
 
   it.each([

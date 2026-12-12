@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext } from '../../auth/auth-context';
@@ -6,6 +6,7 @@ import type { AuthContextValue } from '../../auth/auth-context';
 import { ToastContext } from '../../../common/components/toast-context';
 import type { InventoryCategory } from '../types';
 import { inventoryApi } from '../services/inventory-api';
+import { CATEGORY_VAT_MESSAGES } from '../schemas/category-vat';
 import { CatalogPage } from './catalog-page';
 
 vi.mock('../services/inventory-api', () => ({
@@ -114,24 +115,84 @@ describe('CatalogPage category VAT (HU-23)', () => {
     expect(showToast).toHaveBeenCalledWith('IVA actualizado correctamente', 'success');
   });
 
-  it.each(['', '-5', '100.01', '12.345', 'letras'])(
-    'rejects %s in the UI without sending a request',
-    async (value) => {
-      renderCatalogPage();
-      await userEvent.click(await screen.findByRole('button', { name: 'Editar IVA de Accesorios' }));
-      const input = screen.getByRole('textbox', { name: 'Nuevo IVA de Accesorios' });
-      await userEvent.clear(input);
-      if (value) await userEvent.type(input, value);
-      await userEvent.click(screen.getByRole('button', { name: 'Guardar IVA de Accesorios' }));
+  it.each([
+    ['', CATEGORY_VAT_MESSAGES.required],
+    ['-5', CATEGORY_VAT_MESSAGES.negative],
+    ['100.01', CATEGORY_VAT_MESSAGES.overMaximum],
+    ['101', CATEGORY_VAT_MESSAGES.overMaximum],
+    ['15.000', CATEGORY_VAT_MESSAGES.precision],
+    ['15.9999', CATEGORY_VAT_MESSAGES.precision],
+    ['letras', CATEGORY_VAT_MESSAGES.invalidCharacters],
+    ['15..5', CATEGORY_VAT_MESSAGES.invalidCharacters],
+    ['15,25', CATEGORY_VAT_MESSAGES.invalidCharacters],
+  ])('rejects pasted VAT %s, preserves the last valid value and does not save', async (value, message) => {
+    const user = userEvent.setup();
+    renderCatalogPage();
+    await user.click(await screen.findByRole('button', { name: 'Editar IVA de Accesorios' }));
+    const input = screen.getByRole('textbox', { name: 'Nuevo IVA de Accesorios' }) as HTMLInputElement;
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'El IVA debe ser un porcentaje entre 0 y 100 con hasta dos decimales',
-      );
-      expect(inventoryApi.updateCategoryVat).not.toHaveBeenCalled();
-      expect(screen.getByText(/IVA vigente:/)).toBeInTheDocument();
-      expect(screen.getByText('12.5 %')).toBeInTheDocument();
-    },
-  );
+    if (value === '') {
+      await user.clear(input);
+    } else {
+      await user.click(input);
+      input.setSelectionRange(0, input.value.length);
+      await user.paste(value);
+      expect(input).toHaveValue('12.5');
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    }
+    await user.click(screen.getByRole('button', { name: 'Guardar IVA de Accesorios' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(inventoryApi.updateCategoryVat).not.toHaveBeenCalled();
+    expect(screen.getByText(/IVA vigente:/)).toBeInTheDocument();
+    expect(screen.getByText('12.5 %')).toBeInTheDocument();
+  });
+
+  it('clears the input error after a valid paste and saves the exact decimal value', async () => {
+    const user = userEvent.setup();
+    const { showToast } = renderCatalogPage();
+    await user.click(await screen.findByRole('button', { name: 'Editar IVA de Accesorios' }));
+    const input = screen.getByRole('textbox', { name: 'Nuevo IVA de Accesorios' }) as HTMLInputElement;
+
+    await user.click(input);
+    input.setSelectionRange(0, input.value.length);
+    await user.paste('15.000');
+    expect(input).toHaveValue('12.5');
+    expect(await screen.findByRole('alert')).toHaveTextContent(CATEGORY_VAT_MESSAGES.precision);
+    await user.click(screen.getByRole('button', { name: 'Guardar IVA de Accesorios' }));
+    expect(inventoryApi.updateCategoryVat).not.toHaveBeenCalled();
+
+    await user.click(input);
+    input.setSelectionRange(0, input.value.length);
+    await user.paste('15.25');
+    expect(input).toHaveValue('15.25');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar IVA de Accesorios' }));
+
+    await waitFor(() => expect(inventoryApi.updateCategoryVat).toHaveBeenCalledWith('category-1', '15.25'));
+    expect(showToast).toHaveBeenCalledWith('IVA actualizado correctamente', 'success');
+  });
+
+  it('allows backspace correction after rejecting a third decimal digit', async () => {
+    const user = userEvent.setup();
+    renderCatalogPage();
+    await user.click(await screen.findByRole('button', { name: 'Editar IVA de Accesorios' }));
+    const input = screen.getByRole('textbox', { name: 'Nuevo IVA de Accesorios' });
+    await user.clear(input);
+    await user.type(input, '15.000');
+
+    expect(input).toHaveValue('15.00');
+    expect(await screen.findByRole('alert')).toHaveTextContent(CATEGORY_VAT_MESSAGES.precision);
+    await user.keyboard('{Backspace}');
+    expect(input).toHaveValue('15.0');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.type(input, '0');
+    expect(input).toHaveValue('15.00');
+    await user.click(screen.getByRole('button', { name: 'Guardar IVA de Accesorios' }));
+
+    expect(await screen.findByText('15 %')).toBeInTheDocument();
+    expect(inventoryApi.updateCategoryVat).toHaveBeenCalledWith('category-1', '15.00');
+  });
 
   it('shows a server error and retains the confirmed rate after a failed update', async () => {
     const serverMessage = 'No se pudo guardar la configuración del IVA';

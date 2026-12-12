@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BATCH_CODE_MAX,
+  getFirstAllowedExpirationDate,
   mapApiErrorsToFields,
   validateBatchEntryDraft,
   type BatchEntryFieldErrors,
@@ -79,7 +80,13 @@ export function BatchEntryForm({ products, productsLoading = false, onSubmit }: 
             <input value={form.code} maxLength={BATCH_CODE_MAX} onChange={(event) => update('code', event.target.value)} placeholder="Ej. L-2026-001" aria-invalid={Boolean(errors.code)} />
           </Field>
           <Field label="Fecha de caducidad" required error={errors.expirationDate}>
-            <input type="date" value={form.expirationDate} onChange={(event) => update('expirationDate', event.target.value)} aria-invalid={Boolean(errors.expirationDate)} />
+            <input
+              type="date"
+              min={getFirstAllowedExpirationDate()}
+              value={form.expirationDate}
+              onChange={(event) => update('expirationDate', event.target.value)}
+              aria-invalid={Boolean(errors.expirationDate)}
+            />
           </Field>
         </div>
       </div>

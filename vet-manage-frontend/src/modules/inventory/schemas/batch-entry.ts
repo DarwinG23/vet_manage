@@ -6,7 +6,9 @@ export const BATCH_ENTRY_MESSAGES = {
   codeRequired: 'Debe ingresar el código del lote',
   codeTooLong: 'El código del lote no puede exceder los 50 caracteres',
   expirationRequired: 'Debe ingresar la fecha de caducidad',
-  expirationInvalid: 'La fecha de caducidad no es válida',
+  expirationInvalid: 'Ingresa una fecha de caducidad válida',
+  expirationToday: 'La fecha de caducidad debe ser posterior a hoy',
+  expirationExpired: 'No puedes registrar un lote con una fecha de caducidad vencida',
   quantityRequired: 'Debe ingresar la cantidad inicial',
   quantityNotPositive: 'La cantidad inicial debe ser mayor que cero',
   quantityNotInteger: 'La cantidad inicial debe ser un número entero mayor que cero',
@@ -39,6 +41,30 @@ function isRealDate(value: string) {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+// El día de negocio es el de la clínica, independientemente de la zona del navegador.
+const CLINIC_TIME_ZONE = 'America/Guayaquil';
+
+function clinicDateString(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: CLINIC_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const part = (type: string) => parts.find(({ type: currentType }) => currentType === type)?.value ?? '';
+  return `${part('year').padStart(4, '0')}-${part('month')}-${part('day')}`;
+}
+
+export function getFirstAllowedExpirationDate(now = new Date()): string {
+  const firstAllowed = new Date(`${clinicDateString(now)}T00:00:00.000Z`);
+  firstAllowed.setUTCDate(firstAllowed.getUTCDate() + 1);
+  return firstAllowed.toISOString().slice(0, 10);
+}
+
+export function getLocalTodayString(now = new Date()): string {
+  return clinicDateString(now);
+}
+
 function quantityError(raw: string): string | undefined {
   const value = raw.trim();
   if (!value) return BATCH_ENTRY_MESSAGES.quantityRequired;
@@ -60,8 +86,11 @@ export function validateBatchEntryDraft(input: BatchEntryFormInput): BatchEntryV
   if (!code) errors.code = BATCH_ENTRY_MESSAGES.codeRequired;
   else if (code.length > BATCH_CODE_MAX) errors.code = BATCH_ENTRY_MESSAGES.codeTooLong;
 
+  const today = getLocalTodayString();
   if (!expirationDate) errors.expirationDate = BATCH_ENTRY_MESSAGES.expirationRequired;
   else if (!isRealDate(expirationDate)) errors.expirationDate = BATCH_ENTRY_MESSAGES.expirationInvalid;
+  else if (expirationDate === today) errors.expirationDate = BATCH_ENTRY_MESSAGES.expirationToday;
+  else if (expirationDate < today) errors.expirationDate = BATCH_ENTRY_MESSAGES.expirationExpired;
 
   const quantity = quantityError(input.initialQuantity);
   if (quantity) errors.initialQuantity = quantity;

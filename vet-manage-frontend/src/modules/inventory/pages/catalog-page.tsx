@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { inventoryApi } from '../services/inventory-api';
 import type { CatalogItem } from '../types';
-import { formatCategoryVat, validateCategoryVat } from '../schemas/category-vat';
+import { categoryVatInputError, formatCategoryVat, validateCategoryVat } from '../schemas/category-vat';
 import { useToast } from '../../../common/components/toast-context';
 import { useAuth } from '../../auth/auth-context';
 import './catalog-page.css';
@@ -21,6 +21,7 @@ export function CatalogPage({ type }: { type: 'category' | 'brand' }) {
   const [editingVatCategoryId, setEditingVatCategoryId] = useState<string | null>(null);
   const [vatDraft, setVatDraft] = useState('');
   const [vatError, setVatError] = useState<string | null>(null);
+  const [vatInputRejected, setVatInputRejected] = useState(false);
   const [savingVat, setSavingVat] = useState(false);
   const [savingCreate, setSavingCreate] = useState(false);
   const creating = useRef(false);
@@ -105,17 +106,20 @@ export function CatalogPage({ type }: { type: 'category' | 'brand' }) {
     setEditingVatCategoryId(item.id);
     setVatDraft(item.vatRate ?? '');
     setVatError(null);
+    setVatInputRejected(false);
   }
 
   function cancelEditingVat() {
     setEditingVatCategoryId(null);
     setVatDraft('');
     setVatError(null);
+    setVatInputRejected(false);
   }
 
   async function saveVatRate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canConfigureVat || !editingVatCategoryId) return;
+    if (vatInputRejected) return;
 
     const validationError = validateCategoryVat(vatDraft);
     if (validationError) {
@@ -130,6 +134,7 @@ export function CatalogPage({ type }: { type: 'category' | 'brand' }) {
       setItems((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
       setEditingVatCategoryId(null);
       setVatDraft('');
+      setVatInputRejected(false);
       showToast('IVA actualizado correctamente', 'success');
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'No se pudo actualizar el IVA.';
@@ -259,8 +264,16 @@ export function CatalogPage({ type }: { type: 'category' | 'brand' }) {
                           autoComplete="off"
                           value={vatDraft}
                           onChange={(event) => {
-                            setVatDraft(event.target.value);
-                            if (vatError) setVatError(null);
+                            const candidate = event.target.value;
+                            const inputError = categoryVatInputError(candidate);
+                            if (inputError) {
+                              setVatInputRejected(true);
+                              setVatError(inputError);
+                              return;
+                            }
+                            setVatDraft(candidate);
+                            setVatInputRejected(false);
+                            setVatError(null);
                           }}
                           aria-label={`Nuevo IVA de ${item.name}`}
                           aria-invalid={Boolean(vatError)}
