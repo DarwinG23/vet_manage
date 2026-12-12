@@ -99,6 +99,10 @@ export class SuppliersService {
     return this.toResponse(supplier);
   }
 
+  async activate(id: string): Promise<SupplierResponseDto> {
+    return this.toResponse(await this.repository.activate(id));
+  }
+
   private requiredText(value: unknown, message: string): string {
     if (typeof value !== 'string' || value.trim().length === 0) {
       throw ApiException.badRequest(message);

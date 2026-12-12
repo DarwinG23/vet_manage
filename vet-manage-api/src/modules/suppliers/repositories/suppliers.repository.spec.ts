@@ -147,4 +147,41 @@ describe('SuppliersRepository', () => {
     });
     expect(ctx.supplier.update).not.toHaveBeenCalled();
   });
+
+  it('activa proveedor inactivo bajo bloqueo transaccional y conserva sus demás campos', async () => {
+    const ctx = build();
+    ctx.tx.$queryRaw.mockResolvedValue([{ id: sample.id, isActive: false }]);
+    ctx.supplier.update.mockResolvedValue(sample);
+
+    await expect(ctx.repository.activate(sample.id)).resolves.toEqual(sample);
+
+    expect(ctx.prisma.$transaction).toHaveBeenCalledWith(
+      expect.any(Function),
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+    expect(ctx.tx.$queryRaw).toHaveBeenCalledOnce();
+    expect(ctx.supplier.update).toHaveBeenCalledWith({
+      where: { id: sample.id },
+      data: { isActive: true },
+      select: { id: true, businessName: true, ruc: true, isActive: true, createdAt: true, updatedAt: true },
+    });
+  });
+
+  it('rechaza activar un proveedor inexistente o ya activo sin actualizarlo', async () => {
+    const missing = build();
+    missing.tx.$queryRaw.mockResolvedValue([]);
+    await expect(missing.repository.activate(sample.id)).rejects.toMatchObject({
+      statusCode: 404,
+      message: 'Proveedor no encontrado',
+    });
+    expect(missing.supplier.update).not.toHaveBeenCalled();
+
+    const active = build();
+    await expect(active.repository.activate(sample.id)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SUPPLIER_ALREADY_ACTIVE',
+      message: 'El proveedor ya está activo',
+    });
+    expect(active.supplier.update).not.toHaveBeenCalled();
+  });
 });

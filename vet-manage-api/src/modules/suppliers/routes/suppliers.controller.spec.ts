@@ -28,6 +28,7 @@ const allPermissions = new Set([
   'suppliers:read',
   'suppliers:update',
   'suppliers:deactivate',
+  'suppliers:activate',
 ]);
 
 describe('SuppliersController HTTP contract', () => {
@@ -40,6 +41,7 @@ describe('SuppliersController HTTP contract', () => {
     findById: vi.fn(async () => inactiveSupplier),
     update: vi.fn(async () => ({ ...activeSupplier, businessName: 'Razón social actualizada' })),
     deactivate: vi.fn(async () => inactiveSupplier),
+    activate: vi.fn(async () => activeSupplier),
   };
   const tokens = { verify: vi.fn(async () => 'user-1') };
   const access = {
@@ -74,6 +76,7 @@ describe('SuppliersController HTTP contract', () => {
     service.findById.mockResolvedValue(inactiveSupplier);
     service.update.mockResolvedValue({ ...activeSupplier, businessName: 'Razón social actualizada' });
     service.deactivate.mockResolvedValue(inactiveSupplier);
+    service.activate.mockResolvedValue(activeSupplier);
   });
 
   afterAll(async () => {
@@ -250,6 +253,55 @@ describe('SuppliersController HTTP contract', () => {
     });
   });
 
+  it('activa un proveedor y devuelve el mensaje estándar de éxito', async () => {
+    const response = await request(app.getHttpServer())
+      .patch(`/suppliers/${SUPPLIER_ID}/activate`)
+      .set('Authorization', 'Bearer token')
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      success: true,
+      message: 'Proveedor activado correctamente',
+      data: { id: SUPPLIER_ID, isActive: true },
+    });
+    expect(service.activate).toHaveBeenCalledWith(SUPPLIER_ID);
+  });
+
+  it('rechaza activar sin sesión, sin suppliers:activate, UUID inválido o con errores 404/409', async () => {
+    await request(app.getHttpServer()).patch(`/suppliers/${SUPPLIER_ID}/activate`).expect(401);
+
+    grantedPermissions = new Set(['suppliers:deactivate']);
+    const forbidden = await request(app.getHttpServer())
+      .patch(`/suppliers/${SUPPLIER_ID}/activate`)
+      .set('Authorization', 'Bearer token')
+      .expect(403);
+    expect(forbidden.body.message).toBe('No tiene permisos para realizar esta acción');
+    expect(service.activate).not.toHaveBeenCalled();
+
+    grantedPermissions = new Set(allPermissions);
+    await request(app.getHttpServer())
+      .patch('/suppliers/not-a-uuid/activate')
+      .set('Authorization', 'Bearer token')
+      .expect(400);
+    expect(service.activate).not.toHaveBeenCalled();
+
+    service.activate.mockRejectedValueOnce(new ApiException('Proveedor no encontrado', 404));
+    const missing = await request(app.getHttpServer())
+      .patch(`/suppliers/${SUPPLIER_ID}/activate`)
+      .set('Authorization', 'Bearer token')
+      .expect(404);
+    expect(missing.body.message).toBe('Proveedor no encontrado');
+
+    service.activate.mockRejectedValueOnce(new ApiException(
+      'El proveedor ya está activo', 409, [], 'SUPPLIER_ALREADY_ACTIVE',
+    ));
+    const alreadyActive = await request(app.getHttpServer())
+      .patch(`/suppliers/${SUPPLIER_ID}/activate`)
+      .set('Authorization', 'Bearer token')
+      .expect(409);
+    expect(alreadyActive.body).toMatchObject({ code: 'SUPPLIER_ALREADY_ACTIVE', message: 'El proveedor ya está activo' });
+  });
+
   it('no expone errores internos al cliente', async () => {
     service.create.mockRejectedValueOnce(new Error('postgres connection details must stay private'));
 
@@ -257,6 +309,18 @@ describe('SuppliersController HTTP contract', () => {
       .post('/suppliers')
       .set('Authorization', 'Bearer token')
       .send({ businessName: 'Proveedor', ruc: '0000123456789' })
+      .expect(500);
+
+    expect(response.body.message).toBe('Error interno del servidor');
+    expect(JSON.stringify(response.body)).not.toContain('postgres connection details');
+  });
+
+  it('no expone errores internos de activación', async () => {
+    service.activate.mockRejectedValueOnce(new Error('postgres connection details must stay private'));
+
+    const response = await request(app.getHttpServer())
+      .patch(`/suppliers/${SUPPLIER_ID}/activate`)
+      .set('Authorization', 'Bearer token')
       .expect(500);
 
     expect(response.body.message).toBe('Error interno del servidor');
