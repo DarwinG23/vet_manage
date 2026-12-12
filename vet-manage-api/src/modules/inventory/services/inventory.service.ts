@@ -7,9 +7,9 @@ import { CatalogReferenceDto } from '../dtos/catalog-reference.dto.js';
 import { CreateProductDto } from '../dtos/create-product.dto.js';
 import { UpdateProductDto } from '../dtos/update-product.dto.js';
 import { RegisterBatchEntryDto } from '../dtos/register-batch-entry.dto.js';
-import { CATEGORY_VAT_RATE_PATTERN } from '../dtos/update-category-vat.dto.js';
 import { validateBatchEntryInput } from './batch-entry-input.service.js';
 import { validateBatchStockAdjustmentInput } from './batch-stock-adjustment-input.service.js';
+import { validateCategoryVatRate } from './category-vat-input.service.js';
 import type { ListProductsQueryDto } from '../dtos/list-products-query.dto.js';
 import { findExpirationAlerts, getExpirationAlertCutoff, isExpirationDateExpired } from './expiration-alerts.service.js';
 import { validateMinimumStockInput } from './minimum-stock-input.service.js';
@@ -44,14 +44,10 @@ export class InventoryService {
   }
 
   async updateCategoryVat(id: string, value: unknown) {
-    if (typeof value !== 'string' || !CATEGORY_VAT_RATE_PATTERN.test(value)) {
-      throw ApiException.badRequest('El IVA debe ser un porcentaje entre 0 y 100 con hasta dos decimales');
-    }
+    const validationError = validateCategoryVatRate(value);
+    if (validationError) throw ApiException.badRequest(validationError);
 
-    const vatRate = new Prisma.Decimal(value);
-    if (vatRate.comparedTo(0) < 0 || vatRate.comparedTo(100) > 0) {
-      throw ApiException.badRequest('El IVA debe ser un porcentaje entre 0 y 100 con hasta dos decimales');
-    }
+    const vatRate = new Prisma.Decimal(value as string);
 
     const category = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.category.updateMany({
@@ -640,9 +636,9 @@ export class InventoryService {
     const label = type === 'category' ? 'categoría' : 'marca';
     const name = input.name.trim();
     const description = input.description?.trim() ?? '';
-    if (name.length < 2 || name.length > 100) {
-      throw ApiException.badRequest(`El nombre de la ${label} debe contener entre 2 y 100 caracteres`);
-    }
+    if (!name) throw ApiException.badRequest(`El nombre de la ${label} es obligatorio`);
+    if (name.length < 2) throw ApiException.badRequest(`El nombre de la ${label} debe contener al menos 2 caracteres`);
+    if (name.length > 100) throw ApiException.badRequest(`El nombre de la ${label} no puede superar los 100 caracteres`);
     if (description.length > 500) {
       throw ApiException.badRequest('La descripción no puede superar los 500 caracteres');
     }
