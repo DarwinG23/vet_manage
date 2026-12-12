@@ -57,7 +57,7 @@ describe('ClinicalUsesService (HU-07)', () => {
 
     expect(batches.map(({ availableQuantity }) => availableQuantity)).toEqual([17, 20]);
     expect(tx.batch.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      orderBy: [{ expirationDate: 'asc' }, { createdAt: 'asc' }, { code: 'asc' }],
+      orderBy: [{ expirationDate: 'asc' }, { code: 'asc' }],
     }));
     expect(tx.product.updateManyAndReturn).toHaveBeenCalledWith(expect.objectContaining({ data: { stock: { decrement: 3 } } }));
     expect(tx.inventoryMovement.create).toHaveBeenCalledWith(expect.objectContaining({ data: {
@@ -89,7 +89,18 @@ describe('ClinicalUsesService (HU-07)', () => {
   it('rechaza si ningún lote cubre la cantidad aunque la suma alcance', async () => {
     const { service, expectNothingSaved } = setup([lot('L-ANT-001', 2), lot('L-ANT-002', 2)]);
     await expect(service.register(input, userId)).rejects.toMatchObject({
-      message: 'Unidades de producto insuficiente. Cantidad actual en stock: 4 (máximo por lote: 2)',
+      message: 'Unidades de producto insuficiente en un solo lote. La salida se descuenta de un único lote y ninguno tiene 3 unidades: '
+        + 'el lote L-ANT-001, que caduca primero, tiene 2 unidades disponibles (existencias totales: 4).',
+    });
+    expectNothingSaved();
+  });
+
+  it('DEF-013: explica el lote que caduca primero cuando el total alcanza pero ningún lote', async () => {
+    const { service, expectNothingSaved } = setup([lot('L-ANT-001', 14), lot('L-ANT-002', 20)]);
+    await expect(service.register({ ...input, quantity: 21 }, userId)).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Unidades de producto insuficiente en un solo lote. La salida se descuenta de un único lote y ninguno tiene 21 unidades: '
+        + 'el lote L-ANT-001, que caduca primero, tiene 14 unidades disponibles (existencias totales: 34).',
     });
     expectNothingSaved();
   });

@@ -14,6 +14,8 @@ type ConfirmData = {
   actionLabel: string;
   cancelLabel: string;
   type: 'danger' | 'success';
+  // Título opcional; sin él se conserva el título por defecto según el tipo.
+  title?: string;
   resolve: (accepted: boolean) => void;
 };
 
@@ -36,6 +38,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     actionLabel = 'Aceptar',
     type: 'danger' | 'success' = 'danger',
     cancelLabel = 'No',
+    title?: string,
   ): Promise<boolean> => {
     return new Promise((resolve) => {
       setConfirmData({
@@ -43,6 +46,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         actionLabel,
         cancelLabel,
         type,
+        title,
         resolve
       });
     });
@@ -68,9 +72,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             aria-labelledby="confirm-title"
           >
             <h3 id="confirm-title">
-              {confirmData.type === 'danger'
+              {confirmData.title ?? (confirmData.type === 'danger'
                 ? '¿Estás seguro?'
-                : 'Confirmar activación'}
+                : 'Confirmar activación')}
             </h3>
 
             <p>{confirmData.message}</p>
