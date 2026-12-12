@@ -20,4 +20,8 @@ export const suppliersApi = {
   update(id: string, input: SupplierInput) {
     return patchJson<Supplier, SupplierInput>(`/suppliers/${encodeURIComponent(id)}`, input);
   },
+
+  deactivate(id: string) {
+    return patchJson<Supplier, Record<string, never>>(`/suppliers/${encodeURIComponent(id)}/deactivate`, {});
+  },
 };
