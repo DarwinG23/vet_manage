@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Prisma } from '../../../generated/prisma/client.js';
 import { SuppliersRepository } from './suppliers.repository.js';
 
 const now = new Date('2026-11-20T10:00:00.000Z');
@@ -19,11 +20,17 @@ function build() {
     update: vi.fn(async () => sample),
     count: vi.fn(async () => 1),
   };
+  const tx = {
+    supplier,
+    $queryRaw: vi.fn(async () => [{ id: sample.id, isActive: true }]),
+  };
   const prisma = {
     supplier,
-    $transaction: vi.fn(async (operations: Promise<unknown>[]) => Promise.all(operations)),
+    $transaction: vi.fn(async (
+      operation: Promise<unknown>[] | ((client: typeof tx) => Promise<unknown>),
+    ) => Array.isArray(operation) ? Promise.all(operation) : operation(tx)),
   };
-  return { repository: new SuppliersRepository(prisma as never), prisma };
+  return { repository: new SuppliersRepository(prisma as never), prisma, supplier, tx };
 }
 
 describe('SuppliersRepository', () => {
@@ -85,5 +92,59 @@ describe('SuppliersRepository', () => {
       data: { businessName: 'Actualizado' },
       select: { id: true, businessName: true, ruc: true, isActive: true, createdAt: true, updatedAt: true },
     });
+  });
+
+  it('desactiva en una transacción y comparte el bloqueo con la comprobación de órdenes', async () => {
+    const ctx = build();
+    const inactiveSupplier = { ...sample, isActive: false };
+    ctx.supplier.update.mockResolvedValue(inactiveSupplier);
+    const hasPendingOrders = vi.fn(async (_tx: Prisma.TransactionClient) => false);
+
+    await expect(ctx.repository.deactivate(sample.id, hasPendingOrders)).resolves.toEqual(inactiveSupplier);
+
+    expect(ctx.prisma.$transaction).toHaveBeenCalledWith(
+      expect.any(Function),
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+    expect(ctx.tx.$queryRaw).toHaveBeenCalledOnce();
+    expect(hasPendingOrders).toHaveBeenCalledWith(ctx.tx);
+    expect(ctx.supplier.update).toHaveBeenCalledWith({
+      where: { id: sample.id },
+      data: { isActive: false },
+      select: { id: true, businessName: true, ruc: true, isActive: true, createdAt: true, updatedAt: true },
+    });
+  });
+
+  it('rechaza proveedores inexistentes o inactivos sin consultar órdenes ni actualizarlos', async () => {
+    const missing = build();
+    missing.tx.$queryRaw.mockResolvedValue([]);
+    const pendingCheck = vi.fn(async () => false);
+    await expect(missing.repository.deactivate(sample.id, pendingCheck)).rejects.toMatchObject({
+      statusCode: 404,
+      message: 'Proveedor no encontrado',
+    });
+    expect(pendingCheck).not.toHaveBeenCalled();
+    expect(missing.supplier.update).not.toHaveBeenCalled();
+
+    const inactive = build();
+    inactive.tx.$queryRaw.mockResolvedValue([{ id: sample.id, isActive: false }]);
+    await expect(inactive.repository.deactivate(sample.id, pendingCheck)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SUPPLIER_ALREADY_INACTIVE',
+    });
+    expect(pendingCheck).not.toHaveBeenCalled();
+    expect(inactive.supplier.update).not.toHaveBeenCalled();
+  });
+
+  it('rechaza órdenes pendientes y conserva intacto el proveedor', async () => {
+    const ctx = build();
+    const hasPendingOrders = vi.fn(async () => true);
+
+    await expect(ctx.repository.deactivate(sample.id, hasPendingOrders)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SUPPLIER_HAS_PENDING_ORDERS',
+      message: 'No se puede desactivar el proveedor porque tiene órdenes pendientes o parcialmente recibidas.',
+    });
+    expect(ctx.supplier.update).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,7 @@ import {
   buildSupplierInput,
   supplierApiErrorMessage,
   supplierApiFieldErrors,
+  supplierDeactivationErrorMessage,
   SUPPLIER_RUC_FORMAT_ERROR,
   validateSupplierDraft,
 } from './supplier';
@@ -46,5 +47,16 @@ describe('supplier form rules', () => {
     expect(supplierApiFieldErrors(new ApiError('El RUC ya está registrado.', 409))).toEqual({
       ruc: 'El RUC ya está registrado.',
     });
+  });
+
+  it.each([
+    [new ApiError('Pendiente', 409, { code: 'SUPPLIER_HAS_PENDING_ORDERS' }), 'No se puede desactivar: el proveedor tiene órdenes pendientes o parcialmente recibidas.'],
+    [new ApiError('Inactivo', 409, { code: 'SUPPLIER_ALREADY_INACTIVE' }), 'El proveedor ya está inactivo.'],
+    [new ApiError('No autenticado', 401), 'La sesión venció o ya no está disponible. Inicie sesión nuevamente.'],
+    [new ApiError('Sin permiso', 403), 'No tiene permiso para desactivar proveedores.'],
+    [new ApiError('No encontrado', 404), 'El proveedor ya no existe. Actualice el listado.'],
+    [new TypeError('Failed to fetch'), 'Error de conexión. Verifique su conexión e inténtelo nuevamente.'],
+  ])('describe el error de desactivación con su causa', (cause, expected) => {
+    expect(supplierDeactivationErrorMessage(cause)).toBe(expected);
   });
 });

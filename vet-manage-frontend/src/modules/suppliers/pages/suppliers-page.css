@@ -1,19 +1,5 @@
 .suppliers-page { max-width: 1180px; }
 
-.supplier-notice {
-  display: grid;
-  gap: 4px;
-  margin: -8px 0 18px;
-  padding: 13px 16px;
-  border: 1px solid #f0dfbd;
-  border-radius: 11px;
-  color: #806332;
-  background: #fffaf0;
-  font-size: 12px;
-  line-height: 1.45;
-}
-.supplier-notice strong { color: #765827; font-size: 12px; }
-
 .supplier-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -34,6 +20,7 @@
 .supplier-table td { vertical-align: middle; }
 .supplier-table td strong { overflow-wrap: anywhere; }
 .supplier-ruc { font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.supplier-row-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 
 .supplier-pagination {
   display: flex;

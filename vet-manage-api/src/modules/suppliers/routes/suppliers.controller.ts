@@ -37,6 +37,6 @@ export class SuppliersController {
   @Patch(':id/deactivate')
   @RequirePermissions('suppliers:deactivate')
   async deactivate(@Param('id', ParseUUIDPipe) id: string) {
-    return success(await this.suppliers.deactivate(id));
+    return success(await this.suppliers.deactivate(id), 'Proveedor desactivado correctamente');
   }
 }

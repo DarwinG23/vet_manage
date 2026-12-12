@@ -4,6 +4,7 @@ import type { CreateSupplierDto } from '../dtos/create-supplier.dto.js';
 import type { ListSuppliersQueryDto } from '../dtos/list-suppliers-query.dto.js';
 import type { SupplierListResponseDto, SupplierResponseDto } from '../dtos/supplier-response.dto.js';
 import type { UpdateSupplierDto } from '../dtos/update-supplier.dto.js';
+import { PurchaseOrdersService } from '../../purchase-orders/services/purchase-orders.service.js';
 import { SuppliersRepository } from '../repositories/suppliers.repository.js';
 import { SUPPLIER_RUC_FORMAT_MESSAGE, SUPPLIER_RUC_PATTERN } from '../ruc-validation.js';
 
@@ -11,7 +12,10 @@ type SupplierWritableFields = { businessName?: string; ruc?: string };
 
 @Injectable()
 export class SuppliersService {
-  constructor(private readonly repository: SuppliersRepository) {}
+  constructor(
+    private readonly repository: SuppliersRepository,
+    private readonly purchaseOrders: PurchaseOrdersService,
+  ) {}
 
   async create(input: CreateSupplierDto): Promise<SupplierResponseDto> {
     const businessName = this.requiredText(input.businessName, 'La razón social es obligatoria');
@@ -87,17 +91,12 @@ export class SuppliersService {
     }
   }
 
-  // Las compras aún no están implementadas. Esta ruta bloquea de forma segura y no modifica el registro
-  // hasta que la comprobación transaccional de órdenes pendientes esté disponible.
-  async deactivate(id: string): Promise<never> {
-    if (!await this.repository.findById(id)) throw ApiException.notFound('Proveedor no encontrado');
-
-    throw new ApiException(
-      'No se puede desactivar el proveedor porque aún no es posible verificar órdenes de compra pendientes',
-      503,
-      [],
-      'SUPPLIER_DEACTIVATION_CHECK_UNAVAILABLE',
+  async deactivate(id: string): Promise<SupplierResponseDto> {
+    const supplier = await this.repository.deactivate(
+      id,
+      (tx) => this.purchaseOrders.hasPendingOrders(id, tx),
     );
+    return this.toResponse(supplier);
   }
 
   private requiredText(value: unknown, message: string): string {

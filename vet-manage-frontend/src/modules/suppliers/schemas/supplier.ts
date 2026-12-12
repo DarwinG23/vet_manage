@@ -30,6 +30,26 @@ export function supplierApiErrorMessage(cause: unknown, fallback: string): strin
   return cause.message || fallback;
 }
 
+export function supplierDeactivationErrorMessage(cause: unknown): string {
+  if (cause instanceof ApiError) {
+    if (cause.status === 401) return 'La sesión venció o ya no está disponible. Inicie sesión nuevamente.';
+    if (cause.status === 403) return 'No tiene permiso para desactivar proveedores.';
+    if (cause.status === 404) return 'El proveedor ya no existe. Actualice el listado.';
+    if (cause.code === 'SUPPLIER_HAS_PENDING_ORDERS') {
+      return 'No se puede desactivar: el proveedor tiene órdenes pendientes o parcialmente recibidas.';
+    }
+    if (cause.code === 'SUPPLIER_ALREADY_INACTIVE') return 'El proveedor ya está inactivo.';
+    if (cause.status >= 500) return 'El servidor no pudo desactivar el proveedor. Inténtelo nuevamente más tarde.';
+    if (cause.status === 409) return cause.message || 'No se pudo desactivar el proveedor por su estado actual.';
+    return cause.message || 'No se pudo desactivar el proveedor.';
+  }
+
+  if (cause instanceof TypeError || (cause instanceof Error && /fetch|network|conexión/i.test(cause.message))) {
+    return 'Error de conexión. Verifique su conexión e inténtelo nuevamente.';
+  }
+  return 'Ocurrió un error inesperado al desactivar el proveedor. Inténtelo nuevamente.';
+}
+
 export function supplierApiFieldErrors(cause: unknown): SupplierFieldErrors {
   if (cause instanceof ApiError && cause.status === 409) {
     return { ruc: cause.message || 'El RUC ya está registrado.' };

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { useToast } from '../../../common/components/toast-context';
 import { suppliersApi } from '../services/suppliers-api';
 import type { SupplierListResponse, SupplierStatusFilter } from '../types';
-import { supplierApiErrorMessage } from '../schemas/supplier';
+import { supplierApiErrorMessage, supplierDeactivationErrorMessage } from '../schemas/supplier';
 import { useAuth } from '../../auth/auth-context';
 import './suppliers-page.css';
 
@@ -11,8 +12,10 @@ const PAGE_SIZE = 10;
 
 export function SuppliersPage() {
   const { hasPermission } = useAuth();
+  const { confirm, showToast } = useToast();
   const canCreate = hasPermission('suppliers:create');
   const canUpdate = hasPermission('suppliers:update');
+  const canDeactivate = hasPermission('suppliers:deactivate');
   const [suppliers, setSuppliers] = useState<SupplierListResponse | null>(null);
   const [searchDraft, setSearchDraft] = useState('');
   const [statusDraft, setStatusDraft] = useState<SupplierStatusFilter | ''>('');
@@ -21,6 +24,8 @@ export function SuppliersPage() {
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
+  const deactivationInFlight = useRef(false);
 
   useEffect(() => {
     let current = true;
@@ -70,6 +75,49 @@ export function SuppliersPage() {
     setReload((value) => value + 1);
   }
 
+  async function deactivateSupplier(supplier: SupplierListResponse['items'][number]) {
+    if (!canDeactivate || !supplier.isActive || deactivationInFlight.current) return;
+
+    deactivationInFlight.current = true;
+    setDeactivatingId(supplier.id);
+    try {
+      const accepted = await confirm(
+        `¿Confirma que desea desactivar a "${supplier.businessName}"? Ya no estará disponible para nuevas órdenes; sus datos e historial se conservarán.`,
+        'Sí, desactivar',
+        'danger',
+        'Cancelar',
+      );
+      if (!accepted) return;
+
+      const updated = await suppliersApi.deactivate(supplier.id);
+      const removesFromActiveFilter = filters.status === 'ACTIVE';
+      const nextTotal = Math.max(0, (suppliers?.total ?? 0) - (removesFromActiveFilter ? 1 : 0));
+      const nextTotalPages = nextTotal === 0 ? 0 : Math.ceil(nextTotal / PAGE_SIZE);
+
+      setSuppliers((current) => {
+        if (!current) return current;
+        return {
+          ...current,
+          items: removesFromActiveFilter
+            ? current.items.filter((item) => item.id !== updated.id)
+            : current.items.map((item) => item.id === updated.id ? updated : item),
+          total: Math.max(0, current.total - (removesFromActiveFilter ? 1 : 0)),
+          totalPages: removesFromActiveFilter ? nextTotalPages : current.totalPages,
+        };
+      });
+      if (removesFromActiveFilter && page > Math.max(1, nextTotalPages)) {
+        setPage(Math.max(1, nextTotalPages));
+      }
+      setReload((value) => value + 1);
+      showToast('Proveedor desactivado correctamente.', 'success');
+    } catch (cause) {
+      showToast(supplierDeactivationErrorMessage(cause), 'error');
+    } finally {
+      deactivationInFlight.current = false;
+      setDeactivatingId(null);
+    }
+  }
+
   return (
     <section className="inventory-page suppliers-page">
       <div className="page-heading">
@@ -80,11 +128,6 @@ export function SuppliersPage() {
         </div>
         {canCreate && <Link className="button button--primary" to="/inventory/suppliers/new">＋ Registrar proveedor</Link>}
       </div>
-
-      <aside className="supplier-notice" aria-label="Disponibilidad de desactivación">
-        <strong>Desactivación pendiente</strong>
-        <span>Esta acción estará disponible cuando se integre la verificación de órdenes de compra pendientes.</span>
-      </aside>
 
       <form className="supplier-toolbar" onSubmit={applyFilters}>
         <label className="field supplier-toolbar__search">
@@ -113,7 +156,7 @@ export function SuppliersPage() {
       <div className="catalog-card supplier-list-card" aria-busy={loading}>
         {loading ? (
           <div className="empty-state" role="status">Cargando proveedores…</div>
-        ) : error ? (
+        ) : error && (!suppliers || suppliers.items.length === 0) ? (
           <div className="supplier-message supplier-message--error" role="alert">
             <p>{error}</p>
             <button className="button button--secondary" type="button" onClick={retryLoad}>
@@ -130,6 +173,12 @@ export function SuppliersPage() {
           </div>
         ) : (
           <>
+            {error && (
+              <div className="supplier-message supplier-message--error" role="alert">
+                <p>{error}</p>
+                <button className="button button--secondary" type="button" onClick={retryLoad}>Reintentar</button>
+              </div>
+            )}
             <div className="supplier-table-wrap">
               <table className="product-table supplier-table">
                 <caption className="sr-only">Listado de proveedores</caption>
@@ -138,7 +187,7 @@ export function SuppliersPage() {
                     <th scope="col">Razón social</th>
                     <th scope="col">RUC</th>
                     <th scope="col">Estado</th>
-                    {canUpdate && <th scope="col">Acciones</th>}
+                    {(canUpdate || canDeactivate) && <th scope="col">Acciones</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -151,15 +200,30 @@ export function SuppliersPage() {
                           {supplier.isActive ? 'Activo' : 'Inactivo'}
                         </span>
                       </td>
-                      {canUpdate && (
+                      {(canUpdate || canDeactivate) && (
                         <td>
-                          <Link
-                            className="button button--ghost button--small"
-                            to={`/inventory/suppliers/${encodeURIComponent(supplier.id)}/edit`}
-                            aria-label={`Editar proveedor ${supplier.businessName}`}
-                          >
-                            Editar
-                          </Link>
+                          <div className="supplier-row-actions">
+                            {canUpdate && (
+                              <Link
+                                className="button button--ghost button--small"
+                                to={`/inventory/suppliers/${encodeURIComponent(supplier.id)}/edit`}
+                                aria-label={`Editar proveedor ${supplier.businessName}`}
+                              >
+                                Editar
+                              </Link>
+                            )}
+                            {canDeactivate && supplier.isActive && (
+                              <button
+                                className="button button--ghost button--small"
+                                type="button"
+                                aria-label={`Desactivar proveedor ${supplier.businessName}`}
+                                disabled={deactivatingId !== null}
+                                onClick={() => void deactivateSupplier(supplier)}
+                              >
+                                {deactivatingId === supplier.id ? 'Procesando…' : 'Desactivar'}
+                              </button>
+                            )}
+                          </div>
                         </td>
                       )}
                     </tr>
