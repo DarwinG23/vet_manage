@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { ApiException } from '../../../common/errors/api-exception.js';
+import { CATEGORY_VAT_MESSAGES } from './category-vat-input.service.js';
+import { BATCH_ENTRY_MESSAGES } from './batch-entry-input.service.js';
 import { InventoryService } from './inventory.service.js';
 
 const PRODUCT_VERSION = '2026-11-19T00:00:00.000Z';
@@ -385,7 +387,7 @@ describe('InventoryService', () => {
     });
   });
 
-  it.each(['0', '0.01', '12.5', '99.99', '100'])('updates a category VAT rate of %s exactly', async (vatRate) => {
+  it.each(['0', '0.01', '12', '15', '15.5', '15.25', '99.99', '100', '100.00'])('updates a category VAT rate of %s exactly', async (vatRate) => {
     const { prisma, category } = createCategoryVatPrismaMock([
       { id: 'category-1', name: 'Accesorios', isActive: true, vatRate: null },
     ]);
@@ -398,18 +400,31 @@ describe('InventoryService', () => {
       where: { id: 'category-1', isActive: true },
       data: { vatRate: expect.any(Prisma.Decimal) },
     });
-    expect(category.updateMany.mock.calls[0][0].data.vatRate.toString()).toBe(vatRate);
+    expect(category.updateMany.mock.calls[0][0].data.vatRate.toFixed(2)).toBe(new Prisma.Decimal(vatRate).toFixed(2));
   });
 
-  it.each(['', null, 'texto', '-5', '100.01', '12.345', 12.5, undefined] as const)(
+  it.each([
+    ['', CATEGORY_VAT_MESSAGES.required],
+    [null, CATEGORY_VAT_MESSAGES.required],
+    ['texto', CATEGORY_VAT_MESSAGES.invalidCharacters],
+    ['15,25', CATEGORY_VAT_MESSAGES.invalidCharacters],
+    ['15..5', CATEGORY_VAT_MESSAGES.invalidCharacters],
+    ['-5', CATEGORY_VAT_MESSAGES.negative],
+    ['100.01', CATEGORY_VAT_MESSAGES.overMaximum],
+    ['101', CATEGORY_VAT_MESSAGES.overMaximum],
+    ['15.000', CATEGORY_VAT_MESSAGES.precision],
+    ['15.9999', CATEGORY_VAT_MESSAGES.precision],
+    [12.5, CATEGORY_VAT_MESSAGES.invalidCharacters],
+    [undefined, CATEGORY_VAT_MESSAGES.required],
+  ] as const)(
     'rejects invalid VAT input %s without changing the stored rate',
-    async (vatRate) => {
+    async (vatRate, message) => {
       const { prisma, categories } = createCategoryVatPrismaMock([
         { id: 'category-1', name: 'Accesorios', isActive: true, vatRate: '15.25' },
       ]);
       const service = new InventoryService(prisma as never);
 
-      await expect(service.updateCategoryVat('category-1', vatRate)).rejects.toMatchObject({ statusCode: 400 });
+      await expect(service.updateCategoryVat('category-1', vatRate)).rejects.toMatchObject({ statusCode: 400, message });
 
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(categories[0].vatRate?.toString()).toBe('15.25');
@@ -652,25 +667,31 @@ describe('InventoryService', () => {
       .toHaveBeenCalledWith({ data: { name: 'Nombre válido', description: null } });
   });
 
-  it.each(['category', 'brand'] as const)('rejects a whitespace-only %s name before persistence', async (type) => {
+  it.each(['category', 'brand'] as const)('rejects a whitespace-only %s name with a required-field error before persistence', async (type) => {
     const { prisma } = createPrismaMock();
     const service = new InventoryService(prisma as never);
 
     await expect(type === 'category'
       ? service.createCategory({ name: '   ' })
-      : service.createBrand({ name: '   ' })).rejects.toMatchObject({ statusCode: 400 });
+      : service.createBrand({ name: '   ' })).rejects.toMatchObject({
+      statusCode: 400,
+      message: `El nombre de la ${type === 'category' ? 'categoría' : 'marca'} es obligatorio`,
+    });
     expect(prisma.category.create).not.toHaveBeenCalled();
     expect(prisma.marca.create).not.toHaveBeenCalled();
   });
 
   it('rejects catalog names below 2 or above 100 trimmed characters for both catalogs', async () => {
     for (const type of ['category', 'brand'] as const) {
-      for (const name of ['A', 'x'.repeat(101)]) {
+      for (const [name, message] of [
+        ['A', `El nombre de la ${type === 'category' ? 'categoría' : 'marca'} debe contener al menos 2 caracteres`],
+        ['x'.repeat(101), `El nombre de la ${type === 'category' ? 'categoría' : 'marca'} no puede superar los 100 caracteres`],
+      ]) {
         const { prisma } = createPrismaMock();
         const service = new InventoryService(prisma as never);
         await expect(type === 'category'
           ? service.createCategory({ name })
-          : service.createBrand({ name })).rejects.toMatchObject({ statusCode: 400 });
+          : service.createBrand({ name })).rejects.toMatchObject({ statusCode: 400, message });
         expect(prisma.category.create).not.toHaveBeenCalled();
         expect(prisma.marca.create).not.toHaveBeenCalled();
       }
@@ -718,7 +739,10 @@ describe('InventoryService', () => {
     const { prisma } = createPrismaMock();
     const service = new InventoryService(prisma as never);
 
-    await expect(service.updateCategory('category-1', { name: ' ' })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(service.updateCategory('category-1', { name: ' ' })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'El nombre de la categoría es obligatorio',
+    });
     expect(prisma.category.update).not.toHaveBeenCalled();
   });
 
@@ -1170,6 +1194,30 @@ describe('InventoryService', () => {
       await expect(service.registerBatchEntry({}))
         .rejects.toMatchObject({ statusCode: 400, message: 'Revisa los datos de la entrada de lote' });
       expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects expired, current-day and impossible expiration dates before creating a batch or changing stock', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-12T15:00:00.000Z'));
+      try {
+        const { prisma, tx } = createBatchMock();
+        const service = new InventoryService(prisma as never);
+        const cases = [
+          ['2026-12-11', BATCH_ENTRY_MESSAGES.expirationExpired],
+          ['2026-12-12', BATCH_ENTRY_MESSAGES.expirationToday],
+          ['2027-02-30', BATCH_ENTRY_MESSAGES.expirationInvalid],
+        ] as const;
+
+        for (const [expirationDate, message] of cases) {
+          await expect(service.registerBatchEntry({ ...entry, expirationDate }))
+            .rejects.toMatchObject({ statusCode: 400, message });
+        }
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(tx.batch.create).not.toHaveBeenCalled();
+        expect(tx.product.update).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('does not create the batch nor touch stock when the product does not exist', async () => {

@@ -63,6 +63,13 @@ async function loadProduct(
   await screen.findByLabelText('Código del producto');
 }
 
+async function selectBrand(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const input = screen.getByRole('combobox', { name: /Marca/ });
+  await user.clear(input);
+  await user.type(input, name);
+  await user.click(await screen.findByRole('option', { name }));
+}
+
 describe('ProductFormPage control de concurrencia', () => {
   it('muestra un conflicto y permite recargar la versión más reciente del producto', async () => {
     const user = userEvent.setup();
@@ -136,28 +143,30 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     expect(screen.getByText('Valor actual: 10')).toBeInTheDocument();
   });
 
-  it.each(['category', 'brand'] as const)('opens an empty %s draft without altering the current selection and resets it on cancel', async (type) => {
+  it.each(['category', 'brand'] as const)('opens a clearly empty %s creation mode and restores the previous choice on cancel', async (type) => {
     const user = userEvent.setup();
     const category = { id: 'category-1', name: 'Medicamentos', vatRate: null };
     const brand = { id: 'brand-1', name: 'Zoetis' };
     await loadProduct({ category, brand }, { categories: [category], brands: [brand] });
 
-    const select = screen.getByLabelText(type === 'category' ? /Categoría/ : /Marca/);
+    const fieldLabel = type === 'category' ? /Categoría/ : /Marca/;
     const originalId = type === 'category' ? category.id : brand.id;
-    expect(select).toHaveValue(originalId);
+    const originalValue = type === 'category' ? originalId : brand.name;
+    expect(screen.getByLabelText(fieldLabel)).toHaveValue(originalValue);
     await user.click(screen.getByRole('button', { name: new RegExp(`Crear nueva ${type === 'category' ? 'categoría' : 'marca'}`, 'i') }));
 
     const singular = type === 'category' ? 'categoría' : 'marca';
     const dialog = screen.getByRole('dialog', { name: `Crear nueva ${singular}` });
     const input = screen.getByLabelText(`Nueva ${singular}`);
     expect(input).toHaveValue('');
-    expect(select).toBeDisabled();
-    expect(dialog).toHaveTextContent('La selección actual se conservará hasta confirmar la creación.');
+    expect(screen.queryByLabelText(fieldLabel)).not.toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('La selección actual se conservará hasta confirmar la creación');
+    expect(screen.queryByText(type === 'category' ? category.name : brand.name)).not.toBeInTheDocument();
     await user.type(input, `Borrador ${singular}`);
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
 
-    expect(select).toHaveValue(originalId);
+    expect(screen.getByLabelText(fieldLabel)).toHaveValue(originalValue);
     expect(inventoryApi.createCategory).not.toHaveBeenCalled();
     expect(inventoryApi.createBrand).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: new RegExp(`Crear nueva ${singular}`, 'i') }));
@@ -177,7 +186,6 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     else vi.mocked(inventoryApi.createBrand).mockReturnValue(createPromise as never);
     await loadProduct({ category, brand }, { categories: [category], brands: [brand] });
 
-    const select = screen.getByLabelText(type === 'category' ? /Categoría/ : /Marca/);
     await user.click(screen.getByRole('button', { name: new RegExp(`Crear nueva ${type === 'category' ? 'categoría' : 'marca'}`, 'i') }));
     const dialog = screen.getByRole('dialog');
     const input = within(dialog).getByRole('textbox');
@@ -185,14 +193,14 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     await user.type(input, newName);
     await user.dblClick(within(dialog).getByRole('button', { name: 'Crear' }));
 
-    expect(select).toHaveValue(type === 'category' ? category.id : brand.id);
+    expect(screen.queryByLabelText(type === 'category' ? /Categoría/ : /Marca/)).not.toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
     expect(inventoryApi.createCategory).toHaveBeenCalledTimes(type === 'category' ? 1 : 0);
     expect(inventoryApi.createBrand).toHaveBeenCalledTimes(type === 'brand' ? 1 : 0);
 
     await act(async () => finishCreate(type === 'category' ? newCategory : newBrand));
-    await waitFor(() => expect(select).toHaveValue(type === 'category' ? newCategory.id : newBrand.id));
-    expect(screen.getByLabelText(type === 'category' ? /Categoría/ : /Marca/)).toHaveDisplayValue(newName);
+    const referenceField = await screen.findByLabelText(type === 'category' ? /Categoría/ : /Marca/);
+    await waitFor(() => expect(referenceField).toHaveValue(type === 'category' ? newCategory.id : newBrand.name));
 
     vi.mocked(inventoryApi.updateProduct).mockResolvedValue({
       ...product,
@@ -215,7 +223,6 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     else vi.mocked(inventoryApi.createBrand).mockRejectedValue(new Error(errorMessage));
     await loadProduct({ category, brand }, { categories: [category], brands: [brand] });
 
-    const select = screen.getByLabelText(type === 'category' ? /Categoría/ : /Marca/);
     await user.click(screen.getByRole('button', { name: new RegExp(`Crear nueva ${singular}`, 'i') }));
     const input = screen.getByLabelText(`Nueva ${singular}`);
     await user.type(input, `Nombre repetido`);
@@ -223,7 +230,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(errorMessage);
     expect(input).toHaveValue('Nombre repetido');
-    expect(select).toHaveValue(type === 'category' ? category.id : brand.id);
+    expect(screen.queryByLabelText(type === 'category' ? /Categoría/ : /Marca/)).not.toBeInTheDocument();
     expect(inventoryApi.updateProduct).not.toHaveBeenCalled();
 
     await user.type(input, ' corregido');
@@ -231,7 +238,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     expect(input).toHaveValue('Nombre repetido corregido');
   });
 
-  it.each(['category', 'brand'] as const)('validates the %s name length and clears the error after correction', async (type) => {
+  it.each(['category', 'brand'] as const)('validates empty, whitespace and length errors for %s and clears them after correction', async (type) => {
     const user = userEvent.setup();
     const category = { id: 'category-1', name: 'Medicamentos', vatRate: null };
     const brand = { id: 'brand-1', name: 'Zoetis' };
@@ -242,7 +249,9 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     expect(input).toHaveAttribute('maxLength', '100');
 
     for (const [invalidName, message] of [
-      ['A', `Escribe un nombre de ${singular} válido.`],
+      ['', `El nombre de la ${singular} es obligatorio.`],
+      ['   ', `El nombre de la ${singular} es obligatorio.`],
+      ['A', `El nombre de la ${singular} debe contener al menos 2 caracteres.`],
       ['x'.repeat(101), `El nombre de la ${singular} no puede superar los 100 caracteres.`],
     ]) {
       fireEvent.change(input, { target: { value: invalidName } });
@@ -256,6 +265,50 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     fireEvent.change(input, { target: { value: 'Nombre válido' } });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+  });
+
+  it.each([
+    [new ApiError('No autenticado', 401), 'La sesión venció o ya no está disponible. Inicie sesión nuevamente.'],
+    [new ApiError('No autorizado', 403), 'No tiene permiso para crear marca.'],
+    [new TypeError('Failed to fetch'), 'Error de conexión. Verifique su conexión e inténtelo nuevamente.'],
+    [new ApiError('Error interno', 500), 'El servidor no pudo crear la marca. Inténtelo nuevamente.'],
+  ])('shows a recoverable %s error beside the inline field and retains the typed brand name', async (failure, message) => {
+    const user = userEvent.setup();
+    vi.mocked(inventoryApi.listCategories).mockResolvedValue([{ id: 'category-1', name: 'Alimentos', vatRate: null }]);
+    vi.mocked(inventoryApi.listBrands).mockResolvedValue([{ id: 'brand-1', name: 'Dog Chow' }]);
+    vi.mocked(inventoryApi.createBrand).mockRejectedValueOnce(failure);
+    renderPage('/inventory/products/new');
+    await screen.findByLabelText(/Nombre del producto/);
+    await user.click(screen.getByRole('button', { name: /Crear nueva marca/ }));
+    const input = screen.getByLabelText('Nueva marca');
+    await user.type(input, 'Marca nueva');
+    await user.click(screen.getByRole('button', { name: 'Crear' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(input).toHaveValue('Marca nueva');
+    expect(screen.queryByRole('combobox', { name: /Marca/ })).not.toBeInTheDocument();
+
+    vi.mocked(inventoryApi.createBrand).mockResolvedValueOnce({ id: 'brand-2', name: 'Marca nueva' });
+    await user.click(screen.getByRole('button', { name: 'Crear' }));
+    expect(await screen.findByRole('combobox', { name: /Marca/ })).toHaveValue('Marca nueva');
+  });
+
+  it('does not save a typed brand search unless an existing option is selected', async () => {
+    const user = userEvent.setup();
+    vi.mocked(inventoryApi.listCategories).mockResolvedValue([{ id: 'category-1', name: 'Alimentos', vatRate: null }]);
+    vi.mocked(inventoryApi.listBrands).mockResolvedValue([{ id: 'brand-1', name: 'Marca existente' }]);
+    renderPage('/inventory/products/new');
+    await user.type(await screen.findByLabelText(/Nombre del producto/), 'Producto de prueba');
+    await user.type(screen.getByLabelText(/Precio unitario/), '12.50');
+    await user.selectOptions(screen.getByLabelText(/Categoría/), 'category-1');
+    const brandInput = screen.getByRole('combobox', { name: /Marca/ });
+    await user.clear(brandInput);
+    await user.type(brandInput, 'Marca inventada');
+    await user.click(screen.getByRole('button', { name: 'Registrar producto' }));
+
+    expect(await screen.findByText('La marca es obligatoria')).toBeInTheDocument();
+    expect(inventoryApi.createProduct).not.toHaveBeenCalled();
+    expect(screen.getByRole('combobox', { name: /Marca/ })).toHaveValue('Marca inventada');
   });
 
   it('guarda solo el precio con el mismo PATCH y conserva el stock mínimo', async () => {
@@ -489,7 +542,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     await user.type(screen.getByPlaceholderText('Describe brevemente el producto (opcional)'), 'Saco de 15 kg');
     await user.type(screen.getByLabelText(/Precio unitario/), '25.50');
     await user.selectOptions(screen.getByLabelText(/Categoría/), 'category-1');
-    await user.selectOptions(screen.getByLabelText(/Marca/), 'brand-1');
+    await selectBrand(user, 'Dog Chow');
     if (minimumStockText) await user.type(screen.getByLabelText('Stock mínimo'), minimumStockText);
     await user.click(screen.getByRole('button', { name: 'Registrar producto' }));
 
@@ -518,7 +571,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     await user.click(unitPrice);
     await user.paste(price);
     await user.selectOptions(screen.getByLabelText(/Categoría/), 'category-1');
-    await user.selectOptions(screen.getByLabelText(/Marca/), 'brand-1');
+    await selectBrand(user, 'Dog Chow');
     await user.click(screen.getByRole('button', { name: 'Registrar producto' }));
 
     expect(await screen.findByText(message)).toBeInTheDocument();
@@ -762,7 +815,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     await user.type(screen.getByPlaceholderText('Describe brevemente el producto (opcional)'), 'Saco de 15 kg');
     await user.type(screen.getByLabelText(/Precio unitario/), '25.50');
     await user.selectOptions(screen.getByLabelText(/Categoría/), 'category-1');
-    await user.selectOptions(screen.getByLabelText(/Marca/), 'brand-1');
+    await selectBrand(user, 'Dog Chow');
     await user.click(minimum);
     await user.paste(invalidMinimum);
 
@@ -790,7 +843,7 @@ describe('ProductFormPage stock mínimo (HU-03)', () => {
     await user.type(screen.getByPlaceholderText('Describe brevemente el producto (opcional)'), 'Saco de 15 kg');
     await user.type(screen.getByLabelText(/Precio unitario/), '25.50');
     await user.selectOptions(screen.getByLabelText(/Categoría/), 'category-1');
-    await user.selectOptions(screen.getByLabelText(/Marca/), 'brand-1');
+    await selectBrand(user, 'Dog Chow');
     await user.click(screen.getByLabelText('Stock mínimo'));
     await user.paste(minimumStockValue);
     await user.click(screen.getByRole('button', { name: 'Registrar producto' }));

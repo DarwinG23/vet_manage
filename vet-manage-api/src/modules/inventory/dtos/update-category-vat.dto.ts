@@ -1,11 +1,19 @@
-import { IsString, Matches } from 'class-validator';
+import { Validate, ValidatorConstraint, ValidatorConstraintInterface } from 'class-validator';
+import type { ValidationArguments } from 'class-validator';
+import { validateCategoryVatRate } from '../services/category-vat-input.service.js';
 
-export const CATEGORY_VAT_RATE_PATTERN = /^(?:0*\d{1,2}(?:\.\d{1,2})?|0*100(?:\.0{1,2})?)$/;
+@ValidatorConstraint({ name: 'categoryVatRate', async: false })
+class CategoryVatRateConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return validateCategoryVatRate(value) === null;
+  }
+
+  defaultMessage(validationArguments: ValidationArguments): string {
+    return validateCategoryVatRate(validationArguments.value) ?? 'El IVA no es válido';
+  }
+}
 
 export class UpdateCategoryVatDto {
-  @IsString({ message: 'El IVA debe enviarse como cadena decimal' })
-  @Matches(CATEGORY_VAT_RATE_PATTERN, {
-    message: 'El IVA debe ser un porcentaje entre 0 y 100 con hasta dos decimales',
-  })
+  @Validate(CategoryVatRateConstraint)
   vatRate!: string;
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CatalogInlineCreate } from '../components/catalog-inline-create';
+import { BrandSearchSelect } from '../components/brand-search-select';
 import { ValidatedNumericInput } from '../components/validated-numeric-input';
 import { formatMinimumStock, validateMinimumStockInput } from '../schemas/minimum-stock';
 import { inventoryApi } from '../services/inventory-api';
@@ -307,10 +308,27 @@ export function ProductFormPage() {
             <div className="form-section">
               <div className="form-section__heading"><span className="section-number">02</span><div><h3>Clasificación</h3><p>Relaciona el producto con una categoría y una marca.</p></div></div>
               <div className="form-grid">
-                <CatalogField label="Categoría" value={draft.category.id ?? ''} options={categories} error={errors.category} disabled={saving || inlineCreate !== null} onChange={(value) => selectReference('category', value)} onCreate={() => setInlineCreate('category')} />
-                {inlineCreate === 'category' && <CatalogInlineCreate label="Categoría" onCreate={(name) => createReference('category', name)} onCancel={() => setInlineCreate(null)} />}
-                <CatalogField label="Marca" value={draft.brand.id ?? ''} options={brands} error={errors.brand} disabled={saving || inlineCreate !== null} onChange={(value) => selectReference('brand', value)} onCreate={() => setInlineCreate('brand')} />
-                {inlineCreate === 'brand' && <CatalogInlineCreate label="Marca" onCreate={(name) => createReference('brand', name)} onCancel={() => setInlineCreate(null)} />}
+                {inlineCreate === 'category' ? (
+                  <CatalogInlineCreate label="Categoría" onCreate={(name) => createReference('category', name)} onCancel={() => setInlineCreate(null)} />
+                ) : (
+                  <CatalogField label="Categoría" value={draft.category.id ?? ''} options={categories} error={errors.category} disabled={saving || inlineCreate !== null} onChange={(value) => selectReference('category', value)} onCreate={() => setInlineCreate('category')} />
+                )}
+                {inlineCreate === 'brand' ? (
+                  <CatalogInlineCreate label="Marca" onCreate={(name) => createReference('brand', name)} onCancel={() => setInlineCreate(null)} />
+                ) : (
+                  <div className="catalog-field">
+                    <BrandSearchSelect
+                      value={draft.brand.id ?? ''}
+                      options={brands}
+                      error={errors.brand}
+                      disabled={saving || inlineCreate !== null}
+                      onChange={(value) => selectReference('brand', value)}
+                    />
+                    <button className="create-link" type="button" disabled={saving || inlineCreate !== null} onClick={() => setInlineCreate('brand')}>
+                      ＋ Crear nueva marca
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
             <div className="form-section">
