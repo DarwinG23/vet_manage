@@ -52,4 +52,12 @@ describe('suppliersApi', () => {
 
     expect(patchJson).toHaveBeenCalledWith('/suppliers/supplier-1/deactivate', {});
   });
+
+  it('activa por PATCH /suppliers/:id/activate sin enviar datos del proveedor', async () => {
+    vi.mocked(patchJson).mockResolvedValue({ id: 'supplier-1', isActive: true });
+
+    await suppliersApi.activate('supplier-1');
+
+    expect(patchJson).toHaveBeenCalledWith('/suppliers/supplier-1/activate', {});
+  });
 });
