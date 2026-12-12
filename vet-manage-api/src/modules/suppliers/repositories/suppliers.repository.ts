@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ApiException } from '../../../common/errors/api-exception.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service.js';
 import type { SupplierListStatus } from '../dtos/list-suppliers-query.dto.js';
@@ -68,6 +69,41 @@ export class SuppliersRepository {
 
   update(id: string, data: Prisma.SupplierUpdateInput): Promise<SupplierRecord> {
     return this.prisma.supplier.update({ where: { id }, data, select: this.supplierSelection });
+  }
+
+  async deactivate(
+    id: string,
+    hasPendingOrders: (tx: Prisma.TransactionClient) => Promise<boolean>,
+  ): Promise<SupplierRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      // This row lock is shared with purchase-order creation. At READ COMMITTED,
+      // the following count sees any order committed by a creator that held the
+      // same supplier lock first.
+      const [supplier] = await tx.$queryRaw<Array<{ id: string; isActive: boolean }>>(
+        Prisma.sql`SELECT "id", "is_active" AS "isActive"
+          FROM "suppliers"
+          WHERE "id" = ${id}::uuid
+          FOR NO KEY UPDATE`,
+      );
+      if (!supplier) throw ApiException.notFound('Proveedor no encontrado');
+      if (!supplier.isActive) {
+        throw new ApiException('El proveedor ya está inactivo', 409, [], 'SUPPLIER_ALREADY_INACTIVE');
+      }
+      if (await hasPendingOrders(tx)) {
+        throw new ApiException(
+          'No se puede desactivar el proveedor porque tiene órdenes pendientes o parcialmente recibidas.',
+          409,
+          [],
+          'SUPPLIER_HAS_PENDING_ORDERS',
+        );
+      }
+
+      return tx.supplier.update({
+        where: { id },
+        data: { isActive: false },
+        select: this.supplierSelection,
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
   private get supplierSelection() {

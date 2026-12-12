@@ -39,14 +39,7 @@ describe('SuppliersController HTTP contract', () => {
     list: vi.fn(async () => ({ items: [inactiveSupplier], page: 1, pageSize: 20, total: 1, totalPages: 1 })),
     findById: vi.fn(async () => inactiveSupplier),
     update: vi.fn(async () => ({ ...activeSupplier, businessName: 'Razón social actualizada' })),
-    deactivate: vi.fn(async () => {
-      throw new ApiException(
-        'No se puede desactivar el proveedor porque aún no es posible verificar órdenes de compra pendientes',
-        503,
-        [],
-        'SUPPLIER_DEACTIVATION_CHECK_UNAVAILABLE',
-      );
-    }),
+    deactivate: vi.fn(async () => inactiveSupplier),
   };
   const tokens = { verify: vi.fn(async () => 'user-1') };
   const access = {
@@ -80,14 +73,7 @@ describe('SuppliersController HTTP contract', () => {
     service.list.mockResolvedValue({ items: [inactiveSupplier], page: 1, pageSize: 20, total: 1, totalPages: 1 });
     service.findById.mockResolvedValue(inactiveSupplier);
     service.update.mockResolvedValue({ ...activeSupplier, businessName: 'Razón social actualizada' });
-    service.deactivate.mockImplementation(async () => {
-      throw new ApiException(
-        'No se puede desactivar el proveedor porque aún no es posible verificar órdenes de compra pendientes',
-        503,
-        [],
-        'SUPPLIER_DEACTIVATION_CHECK_UNAVAILABLE',
-      );
-    });
+    service.deactivate.mockResolvedValue(inactiveSupplier);
   });
 
   afterAll(async () => {
@@ -212,14 +198,56 @@ describe('SuppliersController HTTP contract', () => {
     expect(service.create).not.toHaveBeenCalled();
   });
 
-  it('rechaza desactivar mientras el estado de órdenes no pueda verificarse', async () => {
+  it('desactiva con respuesta estándar y mensaje de éxito después del cambio', async () => {
     const response = await request(app.getHttpServer())
       .patch(`/suppliers/${SUPPLIER_ID}/deactivate`)
       .set('Authorization', 'Bearer token')
-      .expect(503);
+      .expect(200);
 
-    expect(response.body.code).toBe('SUPPLIER_DEACTIVATION_CHECK_UNAVAILABLE');
+    expect(response.body).toMatchObject({
+      success: true,
+      message: 'Proveedor desactivado correctamente',
+      data: { id: SUPPLIER_ID, isActive: false },
+    });
     expect(service.deactivate).toHaveBeenCalledWith(SUPPLIER_ID);
+  });
+
+  it('rechaza desactivación sin sesión, sin permiso y con UUID inválido', async () => {
+    await request(app.getHttpServer()).patch(`/suppliers/${SUPPLIER_ID}/deactivate`).expect(401);
+
+    grantedPermissions = new Set(['suppliers:read']);
+    const forbidden = await request(app.getHttpServer())
+      .patch(`/suppliers/${SUPPLIER_ID}/deactivate`)
+      .set('Authorization', 'Bearer token')
+      .expect(403);
+    expect(forbidden.body.message).toBe('No tiene permisos para realizar esta acción');
+    expect(service.deactivate).not.toHaveBeenCalled();
+
+    grantedPermissions = new Set(allPermissions);
+    await request(app.getHttpServer())
+      .patch('/suppliers/not-a-uuid/deactivate')
+      .set('Authorization', 'Bearer token')
+      .expect(400);
+    expect(service.deactivate).not.toHaveBeenCalled();
+  });
+
+  it('devuelve el error de negocio de órdenes pendientes sin exponer datos internos', async () => {
+    service.deactivate.mockRejectedValueOnce(new ApiException(
+      'No se puede desactivar el proveedor porque tiene órdenes pendientes o parcialmente recibidas.',
+      409,
+      [],
+      'SUPPLIER_HAS_PENDING_ORDERS',
+    ));
+
+    const response = await request(app.getHttpServer())
+      .patch(`/suppliers/${SUPPLIER_ID}/deactivate`)
+      .set('Authorization', 'Bearer token')
+      .expect(409);
+
+    expect(response.body).toMatchObject({
+      code: 'SUPPLIER_HAS_PENDING_ORDERS',
+      message: 'No se puede desactivar el proveedor porque tiene órdenes pendientes o parcialmente recibidas.',
+    });
   });
 
   it('no expone errores internos al cliente', async () => {

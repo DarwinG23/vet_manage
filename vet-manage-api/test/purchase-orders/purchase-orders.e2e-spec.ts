@@ -51,17 +51,8 @@ describe('Órdenes de compra (HU-27, e2e)', () => {
     _count: { items: order.items.length },
   });
   const productUpdate = vi.fn();
-  const prisma = {
-    supplier: {
-      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => suppliers.find((s) => s.id === where.id) ?? null),
-    },
-    product: {
-      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] }; isActive: boolean } }) =>
-        products.filter((p) => where.id.in.includes(p.id) && p.isActive).map(({ id }) => ({ id }))),
-      update: productUpdate,
-    },
-    purchaseOrder: {
-      create: vi.fn(async ({ data }: { data: { supplierId: string; status: 'PENDING'; total: Prisma.Decimal; items: { create: Omit<Item, 'id'>[] } } }) => {
+  const purchaseOrder = {
+    create: vi.fn(async ({ data }: { data: { supplierId: string; status: 'PENDING'; total: Prisma.Decimal; items: { create: Omit<Item, 'id'>[] } } }) => {
         const order: Order = {
           id: `00000000-0000-4000-8000-${String(orders.length + 1).padStart(12, '0')}`,
           number: orders.length + 1,
@@ -73,15 +64,31 @@ describe('Órdenes de compra (HU-27, e2e)', () => {
         };
         orders.push(order);
         return toRecord(order);
-      }),
-      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
-        const order = orders.find((o) => o.id === where.id);
-        return order ? toRecord(order) : null;
-      }),
-      findMany: vi.fn(async () => [...orders].reverse().map(toRecord)),
-      count: vi.fn(async () => orders.length),
+    }),
+    findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+      const order = orders.find((o) => o.id === where.id);
+      return order ? toRecord(order) : null;
+    }),
+    findMany: vi.fn(async () => [...orders].reverse().map(toRecord)),
+    count: vi.fn(async () => orders.length),
+  };
+  const transactionClient = {
+    $queryRaw: vi.fn(async () => [{ isActive: true }]),
+    purchaseOrder,
+  };
+  const prisma = {
+    supplier: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => suppliers.find((s) => s.id === where.id) ?? null),
     },
-    $transaction: vi.fn(async (operations: Promise<unknown>[]) => Promise.all(operations)),
+    product: {
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] }; isActive: boolean } }) =>
+        products.filter((p) => where.id.in.includes(p.id) && p.isActive).map(({ id }) => ({ id }))),
+      update: productUpdate,
+    },
+    purchaseOrder,
+    $transaction: vi.fn(async (
+      operation: Promise<unknown>[] | ((client: typeof transactionClient) => Promise<unknown>),
+    ) => Array.isArray(operation) ? Promise.all(operation) : operation(transactionClient)),
   };
 
   beforeAll(async () => {

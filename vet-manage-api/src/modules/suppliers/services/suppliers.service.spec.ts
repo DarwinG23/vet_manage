@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiException } from '../../../common/errors/api-exception.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import type { SupplierRecord } from '../repositories/suppliers.repository.js';
 import { SuppliersService } from './suppliers.service.js';
 
@@ -49,9 +51,16 @@ function build() {
       records.set(id, updated);
       return updated;
     }),
+    deactivate: vi.fn(async (
+      _id: string,
+      _hasPendingOrders: (tx: Prisma.TransactionClient) => Promise<boolean>,
+    ) => supplier({ isActive: false, updatedAt: new Date('2026-11-20T11:00:00.000Z') })),
+  };
+  const purchaseOrders = {
+    hasPendingOrders: vi.fn(async (_id: string, _tx?: Prisma.TransactionClient) => false),
   };
 
-  return { service: new SuppliersService(repository as never), repository, records };
+  return { service: new SuppliersService(repository as never, purchaseOrders as never), repository, purchaseOrders, records };
 }
 
 describe('SuppliersService', () => {
@@ -158,12 +167,30 @@ describe('SuppliersService', () => {
     expect(ctx.records.get(OTHER_SUPPLIER_ID)?.businessName).toBe('Otro Proveedor');
   });
 
-  it('bloquea la desactivación mientras compras no pueda comprobar órdenes pendientes', async () => {
-    await expect(ctx.service.deactivate(SUPPLIER_ID)).rejects.toMatchObject({
-      statusCode: 503,
-      code: 'SUPPLIER_DEACTIVATION_CHECK_UNAVAILABLE',
+  it('integra la comprobación transaccional de órdenes y devuelve el proveedor desactivado', async () => {
+    const tx = {} as Prisma.TransactionClient;
+
+    await expect(ctx.service.deactivate(SUPPLIER_ID)).resolves.toMatchObject({ id: SUPPLIER_ID, isActive: false });
+
+    expect(ctx.repository.deactivate).toHaveBeenCalledWith(SUPPLIER_ID, expect.any(Function));
+    const pendingCheck = ctx.repository.deactivate.mock.calls[0][1];
+    await expect(pendingCheck(tx)).resolves.toBe(false);
+    expect(ctx.purchaseOrders.hasPendingOrders).toHaveBeenCalledWith(SUPPLIER_ID, tx);
+  });
+
+  it.each([
+    [new ApiException('Proveedor no encontrado', 404), 404],
+    [new ApiException('El proveedor ya está inactivo', 409, [], 'SUPPLIER_ALREADY_INACTIVE'), 409],
+    [new ApiException('Hay órdenes pendientes', 409, [], 'SUPPLIER_HAS_PENDING_ORDERS'), 409],
+  ])('propaga errores controlados de desactivación sin alterar otros datos', async (failure, statusCode) => {
+    ctx.repository.deactivate.mockRejectedValueOnce(failure);
+
+    await expect(ctx.service.deactivate(SUPPLIER_ID)).rejects.toMatchObject({ statusCode });
+    expect(ctx.records.get(SUPPLIER_ID)).toMatchObject({
+      businessName: 'Distribuidora Vet',
+      ruc: '0012345678001',
+      isActive: true,
     });
-    expect(ctx.records.get(SUPPLIER_ID)?.isActive).toBe(true);
   });
 
   it('no convierte errores de base no relacionados en conflictos de RUC', async () => {
