@@ -125,6 +125,7 @@ model SaleDetail {
   sale                     Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
   product                  Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
   batch                    Batch    @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  inventoryMovement        InventoryMovement?
   returns                  ProductReturn[]
 
   @@index([saleId])
@@ -165,11 +166,13 @@ model InventoryMovement {
   purchaseOrderReceiptItemId String? @map("purchase_order_receipt_item_id") @db.Uuid
   // HU-07: vincula la salida por uso clínico con la consulta (cita).
   appointmentId String? @map("appointment_id") @db.Uuid
+  saleDetailId  String? @unique @map("sale_detail_id") @db.Uuid
 
   batch          Batch                 @relation(fields: [batchId], references: [id], onDelete: Restrict)
   user           User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
   purchaseOrderReceiptItem PurchaseOrderReceiptItem? @relation(fields: [purchaseOrderReceiptItemId], references: [id], onDelete: SetNull)
   appointment              Cita?                     @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  saleDetail               SaleDetail?               @relation(fields: [saleDetailId], references: [id], onDelete: SetNull)
 
   @@index([batchId])
   @@index([batchId, occurredAt])

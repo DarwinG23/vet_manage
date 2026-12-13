@@ -21,6 +21,8 @@ export type Product = {
   description?: string | null;
   unitPrice: string;
   stock: number;
+  // Sellable availability is returned by the product listing, not every endpoint.
+  sellableStock?: number;
   // HU-03: umbral de inventario bajo; null cuando aún no se configuró.
   minimumStock: number | null;
   category: CatalogItem;
@@ -222,5 +224,7 @@ export type Sale = {
     quantity: number;
     unitPrice: string;
     subtotal: string;
+    stockBefore?: number | null;
+    stockAfter?: number | null;
   }>;
 };

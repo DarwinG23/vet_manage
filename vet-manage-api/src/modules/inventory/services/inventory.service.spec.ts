@@ -104,15 +104,60 @@ describe('InventoryService', () => {
     it('lista los productos activos con el formato del catálogo cuando no hay filtros', async () => {
       const { prisma } = createPrismaMock();
       const product = { id: 'product-1', unitPrice: new Prisma.Decimal('25.50') };
-      prisma.product.findMany.mockResolvedValue([product]);
+      prisma.product.findMany.mockResolvedValue([{ ...product, batches: [] }]);
       const service = new InventoryService(prisma as never);
 
-      await expect(service.listProducts()).resolves.toEqual([{ ...product, unitPrice: '25.5' }]);
+      await expect(service.listProducts()).resolves.toEqual([{ ...product, unitPrice: '25.5', sellableStock: 0 }]);
       expect(prisma.product.findMany).toHaveBeenCalledWith({
         where: { isActive: true },
-        include: { category: true, brand: true },
+        include: {
+          category: true,
+          brand: true,
+          batches: {
+            where: { availableQuantity: { gt: 0 }, expirationDate: { gte: expect.any(Date) } },
+            select: { availableQuantity: true },
+          },
+        },
         orderBy: { createdAt: 'desc' },
       });
+    });
+
+    it('conserva las 5 unidades fisicas y solo cuenta las 2 unidades vendibles (HU-08b)', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date('2026-12-13T17:30:00Z'));
+        const { prisma } = createPrismaMock();
+        const product = { id: 'product-1', unitPrice: new Prisma.Decimal('25.50'), stock: 5 };
+        const batches = [
+          { availableQuantity: 3, expirationDate: new Date('2026-12-12') },
+          { availableQuantity: 1, expirationDate: new Date('2026-12-13') },
+          { availableQuantity: 1, expirationDate: new Date('2026-12-14') },
+          { availableQuantity: 0, expirationDate: new Date('2026-12-14') },
+        ];
+        prisma.product.findMany.mockImplementation(async ({ include }) => {
+          const where = include.batches.where;
+          return [{
+            ...product,
+            batches: batches.filter((batch) => batch.availableQuantity > where.availableQuantity.gt
+              && batch.expirationDate >= where.expirationDate.gte),
+          }];
+        });
+        const service = new InventoryService(prisma as never);
+
+        await expect(service.listProducts()).resolves.toEqual([
+          { id: 'product-1', unitPrice: '25.5', stock: 5, sellableStock: 2 },
+        ]);
+        expect(prisma.product.findMany).toHaveBeenCalledWith(expect.objectContaining({
+          include: expect.objectContaining({
+            batches: {
+              where: { availableQuantity: { gt: 0 }, expirationDate: { gte: new Date('2026-12-13') } },
+              select: { availableQuantity: true },
+            },
+          }),
+        }));
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('admite la búsqueda existente por código o nombre de producto', async () => {
