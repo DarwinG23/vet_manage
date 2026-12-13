@@ -14,6 +14,7 @@ import type { ListProductsQueryDto } from '../dtos/list-products-query.dto.js';
 import { findExpirationAlerts, getExpirationAlertCutoff, isExpirationDateExpired } from './expiration-alerts.service.js';
 import { validateMinimumStockInput } from './minimum-stock-input.service.js';
 import { validateProductInput } from './product-input.service.js';
+import { sellableBatchWhere } from './sellable-stock.js';
 
 function contieneLiteral(valor: string) {
   // Escapa los comodines de LIKE para buscar el texto literal en PostgreSQL.
@@ -125,10 +126,20 @@ export class InventoryService {
 
     const productos = await this.prisma.product.findMany({
       where: filtros,
-      include: { category: true, brand: true },
+      include: {
+        category: true,
+        brand: true,
+        batches: {
+          where: sellableBatchWhere(new Date()),
+          select: { availableQuantity: true },
+        },
+      },
       orderBy: { createdAt: 'desc' },
     });
-    return productos.map((producto) => this.serializeProduct(producto));
+    return productos.map(({ batches, ...producto }) => this.serializeProduct({
+      ...producto,
+      sellableStock: batches.reduce((total, batch) => total + batch.availableQuantity, 0),
+    }));
   }
 
   // HU-04: Product.stock es la existencia total que expone HU-20 y que los
