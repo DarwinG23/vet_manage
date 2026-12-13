@@ -17,6 +17,30 @@ describe('InventoryController RBAC (HU-01)', () => {
     for (const method of ['listCategories', 'listBrands', 'listProducts', 'getProduct']) {
       expect(permissionOf(method), method).toEqual(['inventory:read']);
     }
+    expect(permissionOf('listLowStockAlerts')).toEqual(['inventory:read']);
+  });
+
+  it('protects low stock alerts with JWT and inventory:read', () => {
+    const handler = Object.getOwnPropertyDescriptor(InventoryController.prototype, 'listLowStockAlerts')?.value;
+
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([JwtAuthGuard, PermissionsGuard]);
+  });
+
+  it('returns low stock alerts in the standard response envelope, including an empty list', async () => {
+    const alerts = [{ id: 'product-1', code: 'PR-001', name: 'Alimento', availableStock: 8, minimumStock: 10 }];
+    const listLowStockAlerts = vi.fn().mockResolvedValueOnce(alerts).mockResolvedValueOnce([]);
+    const controller = new InventoryController({ listLowStockAlerts } as never);
+
+    await expect(controller.listLowStockAlerts()).resolves.toEqual({
+      statusCode: 200, success: true, message: 'Operación realizada correctamente', data: alerts,
+    });
+    await expect(controller.listLowStockAlerts()).resolves.toEqual({
+      statusCode: 200,
+      success: true,
+      message: 'No hay productos con alertas de stock bajo',
+      data: [],
+    });
+    expect(listLowStockAlerts).toHaveBeenCalledTimes(2);
   });
 
   it('protects lot movement history with inventory:read and adjustments with inventory:adjust-stock', () => {
@@ -85,6 +109,43 @@ describe('InventoryController RBAC (HU-01)', () => {
       data: detail,
     });
     expect(getProduct).toHaveBeenCalledWith('product-1');
+  });
+
+  it('returns the server-generated product code and optional initial minimum stock on creation', async () => {
+    const product = { id: 'product-1', code: 'PR-042', name: 'Producto', unitPrice: '10', minimumStock: 0 };
+    const createProduct = vi.fn().mockResolvedValue(product);
+    const controller = new InventoryController({ createProduct } as never);
+
+    await expect(controller.createProduct({
+      name: 'Producto', description: 'Descripción', unitPrice: 10, minimumStock: 0,
+      category: { id: 'category-1' }, brand: { id: 'brand-1' },
+    } as never)).resolves.toEqual({
+      statusCode: 201,
+      success: true,
+      message: 'Producto registrado correctamente',
+      data: product,
+    });
+    expect(createProduct).toHaveBeenCalledWith(expect.objectContaining({ minimumStock: 0 }));
+  });
+
+  it('passes the stock minimum with product edits through the existing update endpoint', async () => {
+    const updated = { id: 'product-1', code: 'PR-001', name: 'Producto', stock: 10, minimumStock: 0 };
+    const updateProduct = vi.fn().mockResolvedValue(updated);
+    const controller = new InventoryController({ updateProduct } as never);
+    const input = {
+      name: 'Producto', description: 'Descripción', unitPrice: 10,
+      minimumStock: 0, category: { id: 'category-1' }, brand: { id: 'brand-1' },
+      expectedUpdatedAt: '2026-11-19T00:00:00.000Z',
+    };
+
+    await expect(controller.updateProduct('product-1', input as never)).resolves.toMatchObject({
+      statusCode: 200,
+      success: true,
+      data: updated,
+    });
+    expect(updateProduct).toHaveBeenCalledOnce();
+    expect(updateProduct).toHaveBeenCalledWith('product-1', input);
+    expect(updated.code).toBe('PR-001');
   });
 
   it('protects catalog writes with their specific management permission', () => {

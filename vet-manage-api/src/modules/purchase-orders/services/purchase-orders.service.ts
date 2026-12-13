@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ApiException } from '../../../common/errors/api-exception.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import type { CreatePurchaseOrderDto } from '../dtos/create-purchase-order.dto.js';
 import type { ListPurchaseOrdersQueryDto } from '../dtos/list-purchase-orders-query.dto.js';
 import type {
@@ -136,8 +137,10 @@ export class PurchaseOrdersService {
   }
 
   // Consulta para HU-26: un proveedor con órdenes pendientes no debe desactivarse.
-  hasPendingOrders(supplierId: string): Promise<boolean> {
-    return this.repository.hasPendingOrders(supplierId);
+  hasPendingOrders(supplierId: string, tx?: Prisma.TransactionClient): Promise<boolean> {
+    return tx
+      ? this.repository.hasPendingOrders(supplierId, tx)
+      : this.repository.hasPendingOrders(supplierId);
   }
 
   private invalid(errors: string[]) {

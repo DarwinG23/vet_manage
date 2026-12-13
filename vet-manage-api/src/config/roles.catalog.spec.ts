@@ -7,6 +7,7 @@ const SUPPLIER_PERMISSIONS = [
   'suppliers:read',
   'suppliers:update',
   'suppliers:deactivate',
+  'suppliers:activate',
 ] as const;
 
 describe('RBAC de proveedores', () => {

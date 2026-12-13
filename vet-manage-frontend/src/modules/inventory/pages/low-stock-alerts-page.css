@@ -1,0 +1,37 @@
+.low-stock-alerts-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.low-stock-alerts-page__card {
+  overflow: hidden;
+}
+
+.low-stock-alerts-page__table-wrap {
+  overflow-x: auto;
+}
+
+.low-stock-alerts-page__table {
+  min-width: 620px;
+}
+
+.low-stock-alerts-page__quantity {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.low-stock-alerts-page__error {
+  color: #a33d45;
+}
+
+@media (max-width: 640px) {
+  .low-stock-alerts-page__actions {
+    width: 100%;
+  }
+
+  .low-stock-alerts-page__actions > * {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

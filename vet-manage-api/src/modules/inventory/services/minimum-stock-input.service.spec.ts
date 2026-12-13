@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MINIMUM_STOCK_MESSAGES as M, validateMinimumStockInput } from './minimum-stock-input.service.js';
 
 describe('validateMinimumStockInput (HU-03)', () => {
-  it.each([1, 10, '10', ' 10 ', '0010', 2_147_483_647, '2147483647'])(
-    'escenarios 1 y 2: acepta el entero positivo %s',
+  it.each([0, 1, 10, '10', ' 10 ', '0010', 2_147_483_647, '2147483647'])(
+    'acepta el entero no negativo %s',
     (input) => {
       expect(validateMinimumStockInput(input)).toEqual({
         valid: true,
@@ -13,7 +13,7 @@ describe('validateMinimumStockInput (HU-03)', () => {
     },
   );
 
-  it('acepta 0 como umbral de inventario bajo', () => {
+  it('escenario 1: acepta 0 como umbral de inventario bajo', () => {
     for (const input of [0, '0', ' 0 ']) {
       expect(validateMinimumStockInput(input)).toEqual({ valid: true, value: 0, error: null });
     }
@@ -23,7 +23,7 @@ describe('validateMinimumStockInput (HU-03)', () => {
     expect(validateMinimumStockInput(input)).toEqual({
       valid: false,
       value: null,
-      error: M.notPositiveInteger,
+      error: M.invalid,
     });
   });
 
@@ -33,16 +33,16 @@ describe('validateMinimumStockInput (HU-03)', () => {
       expect(validateMinimumStockInput(input)).toEqual({
         valid: false,
         value: null,
-        error: M.notPositiveInteger,
+        error: M.invalid,
       });
     },
   );
 
-  it.each([-1, '-1', -5, '-5', -2.5, '-2.5'])('escenario 4: rechaza el negativo %s', (input) => {
+  it.each([-1, '-1', -5, '-5', -2.5, '-2.5'])('rechaza el negativo %s con el mensaje oficial', (input) => {
     expect(validateMinimumStockInput(input)).toEqual({
       valid: false,
       value: null,
-      error: M.negative,
+      error: M.invalid,
     });
   });
 
@@ -52,7 +52,7 @@ describe('validateMinimumStockInput (HU-03)', () => {
       expect(validateMinimumStockInput(input)).toEqual({
         valid: false,
         value: null,
-        error: M.notPositiveInteger,
+        error: M.invalid,
       });
     },
   );

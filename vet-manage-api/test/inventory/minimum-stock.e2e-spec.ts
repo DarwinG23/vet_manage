@@ -109,11 +109,11 @@ describe('PATCH /inventory/products/:id/minimum-stock (HU-03, e2e)', () => {
   });
 
   it.each([
-    ['vacío', '', 'El stock mínimo debe ser un número entero positivo'],
-    ['letras', 'abc', 'El stock mínimo debe ser un número entero positivo'],
-    ['símbolos', '$10', 'El stock mínimo debe ser un número entero positivo'],
-    ['decimal', 2.5, 'El stock mínimo debe ser un número entero positivo'],
-    ['negativo', -5, 'El stock mínimo no puede ser negativo'],
+    ['vacío', '', 'El stock mínimo debe ser un número entero mayor o igual a cero'],
+    ['letras', 'abc', 'El stock mínimo debe ser un número entero mayor o igual a cero'],
+    ['símbolos', '$10', 'El stock mínimo debe ser un número entero mayor o igual a cero'],
+    ['decimal', 2.5, 'El stock mínimo debe ser un número entero mayor o igual a cero'],
+    ['negativo', -5, 'El stock mínimo debe ser un número entero mayor o igual a cero'],
   ])('escenarios 3, 4 y 5: rechaza el valor %s sin modificar el producto (400)', async (_caso, value, message) => {
     const res = await patch(PRODUCT_ID, { minimumStock: value }).expect(400);
 

@@ -3,6 +3,7 @@ import { ApiException } from '../../../common/errors/api-exception.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service.js';
 import type { PurchaseOrderStatusFilter } from '../dtos/list-purchase-orders-query.dto.js';
+import { PURCHASE_ORDER_MESSAGES as M } from '../services/purchase-order-input.js';
 
 const supplierSelection = { id: true, businessName: true, ruc: true } as const;
 
@@ -116,22 +117,35 @@ export class PurchaseOrdersRepository {
   // Crea la orden y sus productos en una sola operación. Solo escribe en las tablas
   // de órdenes: las existencias se actualizan al registrar la recepción, no aquí.
   create(data: CreatePurchaseOrderData): Promise<PurchaseOrderRecord> {
-    return this.prisma.purchaseOrder.create({
-      data: {
-        supplierId: data.supplierId,
-        status: 'PENDING',
-        total: new Prisma.Decimal(data.total),
-        items: {
-          create: data.items.map((item) => ({
-            productId: item.productId,
-            quantity: item.quantity,
-            unitPrice: new Prisma.Decimal(item.unitPrice),
-            subtotal: new Prisma.Decimal(item.subtotal),
-          })),
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize order creation with supplier deactivation and re-read the
+      // active flag only after acquiring the shared row lock.
+      const [supplier] = await tx.$queryRaw<Array<{ isActive: boolean }>>(
+        Prisma.sql`SELECT "is_active" AS "isActive"
+          FROM "suppliers"
+          WHERE "id" = ${data.supplierId}::uuid
+          FOR NO KEY UPDATE`,
+      );
+      if (!supplier) throw ApiException.notFound(M.supplierNotFound);
+      if (!supplier.isActive) throw ApiException.conflict(M.supplierInactive);
+
+      return tx.purchaseOrder.create({
+        data: {
+          supplierId: data.supplierId,
+          status: 'PENDING',
+          total: new Prisma.Decimal(data.total),
+          items: {
+            create: data.items.map((item) => ({
+              productId: item.productId,
+              quantity: item.quantity,
+              unitPrice: new Prisma.Decimal(item.unitPrice),
+              subtotal: new Prisma.Decimal(item.subtotal),
+            })),
+          },
         },
-      },
-      select: orderSelection,
-    });
+        select: orderSelection,
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
   findById(id: string): Promise<PurchaseOrderRecord | null> {
@@ -272,10 +286,14 @@ export class PurchaseOrdersRepository {
 
   // Integración pedida por HU-26 para bloquear la desactivación de proveedores con órdenes pendientes.
   // Una orden parcialmente recibida sigue teniendo cantidades por recibir.
-  async hasPendingOrders(supplierId: string): Promise<boolean> {
-    const count = await this.prisma.purchaseOrder.count({
-      where: { supplierId, status: { in: ['PENDING', 'PARTIALLY_RECEIVED'] } },
-    });
+  async hasPendingOrders(supplierId: string, tx?: Prisma.TransactionClient): Promise<boolean> {
+    const where = {
+      supplierId,
+      status: { in: ['PENDING', 'PARTIALLY_RECEIVED'] },
+    } satisfies Prisma.PurchaseOrderWhereInput;
+    const count = tx
+      ? await tx.purchaseOrder.count({ where })
+      : await this.prisma.purchaseOrder.count({ where });
     return count > 0;
   }
 }

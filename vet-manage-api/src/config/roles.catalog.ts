@@ -82,7 +82,7 @@ export const ROLES: readonly RoleDefinition[] = [
       'species:read', 'breeds:read',
       'inventory:read', 'inventory:manage-products', 'inventory:manage-categories', 'inventory:manage-brands',
       'inventory:adjust-stock', 'inventory:read-reports', 'inventory:configure-promotions',
-      'suppliers:create', 'suppliers:read', 'suppliers:update', 'suppliers:deactivate',
+      'suppliers:create', 'suppliers:read', 'suppliers:update', 'suppliers:deactivate', 'suppliers:activate',
       'purchase-orders:create', 'purchase-orders:read',
       ...procedureCatalog,
       ...schedulingAdmin,

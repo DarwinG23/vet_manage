@@ -13,6 +13,23 @@ import { TokenService } from '../../src/modules/identity/services/token.service.
 const DOG_FOOD = '123e4567-e89b-12d3-a456-426614174000';
 const MISSING = '123e4567-e89b-12d3-a456-426614174999';
 
+function clinicDateString(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Guayaquil',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const part = (type: string) => parts.find(({ type: currentType }) => currentType === type)?.value ?? '';
+  return `${part('year').padStart(4, '0')}-${part('month')}-${part('day')}`;
+}
+
+function addCalendarDays(dateText: string, days: number) {
+  const date = new Date(`${dateText}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 type Batch = {
   id: string;
   productId: string;
@@ -83,7 +100,12 @@ describe('POST /inventory/batches (HU-02, e2e)', () => {
     await app?.close();
   });
 
-  const valid = { productId: DOG_FOOD, code: 'L-2026-001', expirationDate: '2027-10-23', initialQuantity: 50 };
+  const valid = {
+    productId: DOG_FOOD,
+    code: 'L-2026-001',
+    expirationDate: addCalendarDays(clinicDateString(), 1),
+    initialQuantity: 50,
+  };
   const post = (body: Record<string, unknown>) =>
     request(app.getHttpServer()).post('/inventory/batches').set('Authorization', 'Bearer t').send(body);
 
@@ -98,7 +120,7 @@ describe('POST /inventory/batches (HU-02, e2e)', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.message).toBe('Entrada de lote registrada correctamente');
     expect(res.body.data.batch).toMatchObject({
-      code: 'L-2026-001', expirationDate: '2027-10-23', initialQuantity: 50, availableQuantity: 50, productId: DOG_FOOD,
+      code: 'L-2026-001', expirationDate: valid.expirationDate, initialQuantity: 50, availableQuantity: 50, productId: DOG_FOOD,
     });
     expect(res.body.data.product).toMatchObject({ id: DOG_FOOD, stock: 60 });
     expect(batches).toHaveLength(1);
@@ -123,6 +145,18 @@ describe('POST /inventory/batches (HU-02, e2e)', () => {
     const res = await post({ ...valid, expirationDate: '' }).expect(400);
 
     expect(res.body.message).toBe('Debe ingresar la fecha de caducidad');
+    expectNothingSaved();
+  });
+
+  it.each([
+    [addCalendarDays(clinicDateString(), -1), 'No puedes registrar un lote con una fecha de caducidad vencida'],
+    [clinicDateString(), 'La fecha de caducidad debe ser posterior a hoy'],
+    ['2027-02-30', 'Ingresa una fecha de caducidad válida'],
+    ['30/02/2027', 'Ingresa una fecha de caducidad válida'],
+  ])('rechaza la fecha de caducidad %s mediante la API (400)', async (expirationDate, message) => {
+    const response = await post({ ...valid, expirationDate }).expect(400);
+
+    expect(response.body.message).toBe(message);
     expectNothingSaved();
   });
 

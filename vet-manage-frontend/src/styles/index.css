@@ -327,3 +327,6 @@ button { cursor: pointer; }
 .detail-table th[scope="row"] { width: 220px; color: #99a4b0; font-size: 10px; text-transform: uppercase; letter-spacing: .07em; }
 .detail-table td { color: #26323d; }
 .detail-table td small { display: inline; color: #9aa4ae; font-size: 10px; }
+.product-code-value { display: inline-block; width: fit-content; padding: 11px 12px; border: 1px solid #dfe6ec; border-radius: 8px; color: #416fe7; background: #f8faff; font-size: 12px; font-weight: 750; }
+.inline-create__title { display: block; margin-bottom: 4px; color: #26323d; font-size: 12px; }
+.inline-create > p { margin: 0 0 8px; color: #74808d; font-size: 11px; }

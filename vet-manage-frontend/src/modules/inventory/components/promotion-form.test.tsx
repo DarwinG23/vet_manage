@@ -16,7 +16,7 @@ const batch: ProductBatch = {
   expirationStatus: 'NOT_EXPIRED',
 };
 
-const detail: ProductDetail = { ...product, batches: [batch] };
+const detail: ProductDetail = { ...product, updatedAt: product.createdAt, batches: [batch] };
 
 function renderForm(overrides: Partial<React.ComponentProps<typeof PromotionForm>> = {}) {
   const onSubmit = vi.fn<(draft: PromotionDraft) => Promise<void>>(async () => undefined);

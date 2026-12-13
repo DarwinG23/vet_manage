@@ -47,3 +47,7 @@ Como gerente, quiero registrar, consultar, actualizar y desactivar proveedores p
 - Dado que el proveedor no tiene órdenes pendientes
 - Cuando el gerente lo desactiva
 - Entonces deja de estar disponible para nuevas órdenes y se conserva su historial.
+
+## Mejora adicional posterior a los criterios originales: reactivar proveedor
+
+Esta mejora complementa HU-26 y no forma parte de los criterios de aceptación originales. Desde Inventario → Proveedores, el Gerente puede localizar un proveedor inactivo y activarlo tras confirmar la acción. El proveedor vuelve a estar disponible para nuevas órdenes; su razón social, RUC, historial y órdenes anteriores se conservan. El backend expone `PATCH /api/v1/suppliers/:id/activate`, protegido por el permiso independiente `suppliers:activate`.

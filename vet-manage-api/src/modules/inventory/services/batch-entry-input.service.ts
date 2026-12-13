@@ -26,7 +26,9 @@ export const BATCH_ENTRY_MESSAGES = {
   codeRequired: 'Debe ingresar el código del lote',
   codeTooLong: 'El código del lote no puede exceder los 50 caracteres',
   expirationRequired: 'Debe ingresar la fecha de caducidad',
-  expirationInvalid: 'La fecha de caducidad no es válida',
+  expirationInvalid: 'Ingresa una fecha de caducidad válida',
+  expirationToday: 'La fecha de caducidad debe ser posterior a hoy',
+  expirationExpired: 'No puedes registrar un lote con una fecha de caducidad vencida',
   quantityRequired: 'Debe ingresar la cantidad inicial',
   quantityNotPositive: 'La cantidad inicial debe ser mayor que cero',
   quantityNotInteger: 'La cantidad inicial debe ser un número entero mayor que cero',
@@ -48,6 +50,18 @@ function parseDate(value: string): Date | null {
   const date = new Date(Date.UTC(year, month - 1, day));
   // Rechaza fechas inexistentes como 2027-02-30.
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date : null;
+}
+
+function getLocalTodayString(now = new Date()): string {
+  // Los contenedores del proyecto operan en UTC; comparar con el día calendario de la clínica.
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Guayaquil',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const part = (type: string) => parts.find(({ type: currentType }) => currentType === type)?.value ?? '';
+  return `${part('year').padStart(4, '0')}-${part('month')}-${part('day')}`;
 }
 
 function validateQuantity(value: unknown): { quantity?: number; error?: string } {
@@ -77,6 +91,11 @@ export function validateBatchEntryInput(input: BatchEntryInput): BatchEntryValid
   const expirationDate = expirationText ? parseDate(expirationText) : null;
   if (!expirationText) errors.expirationDate = BATCH_ENTRY_MESSAGES.expirationRequired;
   else if (!expirationDate) errors.expirationDate = BATCH_ENTRY_MESSAGES.expirationInvalid;
+  else {
+    const today = getLocalTodayString();
+    if (expirationText === today) errors.expirationDate = BATCH_ENTRY_MESSAGES.expirationToday;
+    else if (expirationText < today) errors.expirationDate = BATCH_ENTRY_MESSAGES.expirationExpired;
+  }
 
   const { quantity, error: quantityError } = validateQuantity(input.initialQuantity);
   if (quantityError) errors.initialQuantity = quantityError;
