@@ -356,6 +356,7 @@ describe('InventoryService', () => {
             return batch;
           }),
         },
+        inventoryMovement: { create: vi.fn().mockResolvedValue({ id: 'movement-1' }) },
       };
       return {
         product,
@@ -390,7 +391,7 @@ describe('InventoryService', () => {
         code: 'L-2026-002',
         expirationDate: '2027-10-24',
         initialQuantity: 5,
-      });
+      }, 'user-1');
 
       const afterEntry = await service.getProduct(productId);
 
@@ -1186,6 +1187,7 @@ describe('InventoryService', () => {
         batch: {
           create: vi.fn().mockImplementation(({ data }) => Promise.resolve({ id: 'batch-1', ...data })),
         },
+        inventoryMovement: { create: vi.fn().mockResolvedValue({ id: 'movement-1' }) },
       };
       return { tx, prisma: { $transaction: vi.fn((callback) => callback(tx)) } };
     }
@@ -1194,7 +1196,7 @@ describe('InventoryService', () => {
       const { prisma, tx } = createBatchMock();
       const service = new InventoryService(prisma as never);
 
-      const result = await service.registerBatchEntry(entry);
+      const result = await service.registerBatchEntry(entry, 'user-1');
 
       expect(tx.batch.create).toHaveBeenCalledWith({
         data: {
@@ -1209,6 +1211,10 @@ describe('InventoryService', () => {
         where: { id: PRODUCT_ID },
         data: { stock: { increment: 50 } },
       }));
+      expect(tx.inventoryMovement.create).toHaveBeenCalledWith({ data: {
+        batchId: 'batch-1', type: 'ENTRADA', quantity: 50, stockBefore: 0, stockAfter: 50,
+        reason: 'Entrada inicial de lote', userId: 'user-1',
+      } });
       expect(result.batch).toMatchObject({
         code: 'L-2026-001', expirationDate: '2027-10-23', initialQuantity: 50, availableQuantity: 50,
       });
@@ -1220,7 +1226,7 @@ describe('InventoryService', () => {
       tx.product.update.mockResolvedValue({ id: PRODUCT_ID, code: 'PR-001', name: 'Alimento para perro', stock: 8 });
       const service = new InventoryService(prisma as never);
 
-      const result = await service.registerBatchEntry({ ...entry, initialQuantity: 8 });
+      const result = await service.registerBatchEntry({ ...entry, initialQuantity: 8 }, 'user-1');
 
       expect(result.batch).toMatchObject({ initialQuantity: 8, availableQuantity: 8 });
       expect(result.product.stock).toBe(8);
@@ -1234,9 +1240,9 @@ describe('InventoryService', () => {
       const { prisma } = createBatchMock();
       const service = new InventoryService(prisma as never);
 
-      await expect(service.registerBatchEntry({ ...entry, initialQuantity: 0 }))
+      await expect(service.registerBatchEntry({ ...entry, initialQuantity: 0 }, 'user-1'))
         .rejects.toMatchObject({ statusCode: 400, message: 'La cantidad inicial debe ser mayor que cero' });
-      await expect(service.registerBatchEntry({}))
+      await expect(service.registerBatchEntry({}, 'user-1'))
         .rejects.toMatchObject({ statusCode: 400, message: 'Revisa los datos de la entrada de lote' });
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
@@ -1254,7 +1260,7 @@ describe('InventoryService', () => {
         ] as const;
 
         for (const [expirationDate, message] of cases) {
-          await expect(service.registerBatchEntry({ ...entry, expirationDate }))
+          await expect(service.registerBatchEntry({ ...entry, expirationDate }, 'user-1'))
             .rejects.toMatchObject({ statusCode: 400, message });
         }
         expect(prisma.$transaction).not.toHaveBeenCalled();
@@ -1270,7 +1276,7 @@ describe('InventoryService', () => {
       tx.product.findFirst.mockResolvedValue(null);
       const service = new InventoryService(prisma as never);
 
-      await expect(service.registerBatchEntry(entry))
+      await expect(service.registerBatchEntry(entry, 'user-1'))
         .rejects.toMatchObject({ statusCode: 404, message: 'El producto seleccionado no existe' });
       expect(tx.batch.create).not.toHaveBeenCalled();
       expect(tx.product.update).not.toHaveBeenCalled();

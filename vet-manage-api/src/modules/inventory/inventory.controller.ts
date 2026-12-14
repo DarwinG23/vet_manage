@@ -149,7 +149,8 @@ export class InventoryController {
   // HU-02: solo quien tiene inventory:register-entry (Bodeguero) registra entradas de lote.
   @Post('batches')
   @RequirePermissions('inventory:register-entry')
-  async registerBatchEntry(@Body() input: RegisterBatchEntryDto) {
-    return success(await this.inventoryService.registerBatchEntry(input), 'Entrada de lote registrada correctamente', 201);
+  async registerBatchEntry(@Body() input: RegisterBatchEntryDto, @Req() request: AuthenticatedRequest) {
+    if (!request.user) throw ApiException.unauthorized();
+    return success(await this.inventoryService.registerBatchEntry(input, request.user.id), 'Entrada de lote registrada correctamente', 201);
   }
 }

@@ -9,6 +9,12 @@ export function RequireAuth() {
   if (status === 'loading') {
     return <div className="auth-loading" role="status">Cargando sesión…</div>;
   }
+  if (status === 'unavailable') {
+    return <section className="empty-page" role="alert">
+      <span className="eyebrow">Sesión no disponible</span>
+      <h2>El servicio de usuarios no está disponible. Intente más tarde</h2>
+    </section>;
+  }
   if (status === 'anonymous') {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }

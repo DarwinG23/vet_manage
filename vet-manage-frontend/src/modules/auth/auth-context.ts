@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { LoginCredentials, SessionProfile } from './types';
 
-export type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
+export type AuthStatus = 'loading' | 'authenticated' | 'anonymous' | 'unavailable';
 
 export type AuthContextValue = {
   status: AuthStatus;

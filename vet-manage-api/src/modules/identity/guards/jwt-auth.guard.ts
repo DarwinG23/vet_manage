@@ -19,7 +19,12 @@ export class JwtAuthGuard implements CanActivate {
     const userId = await this.tokens.verify(token);
     if (!userId) throw ApiException.unauthorized('Sesión inválida o vencida');
 
-    const user = await this.access.findActiveUser(userId);
+    let user;
+    try {
+      user = await this.access.findActiveUser(userId);
+    } catch {
+      throw ApiException.serviceUnavailable();
+    }
     if (!user) throw ApiException.unauthorized('Cuenta inexistente o inactiva');
 
     request.user = user;

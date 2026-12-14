@@ -33,6 +33,10 @@ export class ApiException extends Error {
     return new ApiException(message, 429);
   }
 
+  static serviceUnavailable(message = 'El servicio de usuarios no está disponible. Intente más tarde') {
+    return new ApiException(message, 503, [], 'USER_SERVICE_UNAVAILABLE');
+  }
+
   static internalServerError(message = 'Error interno del servidor') {
     return new ApiException(message, 500);
   }

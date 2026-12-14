@@ -27,6 +27,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => sessionToken.onExpired(endSession), [endSession]);
+  useEffect(() => sessionToken.onUnavailable(() => {
+    setSession(null);
+    setStatus('unavailable');
+  }), []);
 
   // Cada renovación trae los roles y permisos vigentes.
   useEffect(() => sessionToken.onRefreshed((result) => {
@@ -38,6 +42,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     void sessionToken.refresh().then((result) => {
       if (!cancelled && !result) endSession();
+    }).catch(() => {
+      if (!cancelled) setStatus('unavailable');
     });
     return () => {
       cancelled = true;

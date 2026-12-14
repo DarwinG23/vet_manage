@@ -25,6 +25,11 @@ describe('RequirePermission', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(NO_PERMISSION_MESSAGE);
   });
 
+  it('permite que el módulo consumidor use el mensaje de acceso definido por HU-24', () => {
+    render(<RequirePermission permission="inventory:configure-vat" message="No tiene permisos para acceder a esta opción"><p>IVA</p></RequirePermission>);
+    expect(screen.getByRole('alert')).toHaveTextContent('No tiene permisos para acceder a esta opción');
+  });
+
   it('con una lista basta tener uno de los permisos', () => {
     render(<RequirePermission permission={['species:read', 'breeds:read']}><p>Contenido</p></RequirePermission>);
 

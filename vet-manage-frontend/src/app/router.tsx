@@ -57,22 +57,22 @@ const router = createBrowserRouter(
           <Route path="clients/new" element={<RequirePermission permission="clients:create"><ClientRegisterPage /></RequirePermission>} />
           <Route path="appointments" element={<ComingSoonPage />} />
           {schedulingRoutes}
-          <Route path="inventory/products" element={<RequirePermission permission="inventory:read"><ProductsPage /></RequirePermission>} />
-          <Route path="inventory/low-stock-alerts" element={<RequirePermission permission="inventory:read"><LowStockAlertsPage /></RequirePermission>} />
-          <Route path="inventory/products/new" element={<RequirePermission permission="inventory:manage-products"><ProductFormPage /></RequirePermission>} />
-          <Route path="inventory/products/:id/edit" element={<RequirePermission permission="inventory:manage-products"><ProductFormPage /></RequirePermission>} />
-          <Route path="inventory/categories" element={<RequirePermission permission="inventory:read"><CatalogPage type="category" /></RequirePermission>} />
-          <Route path="inventory/brands" element={<RequirePermission permission="inventory:read"><CatalogPage type="brand" /></RequirePermission>} />
-          <Route path="inventory/products/:id" element={<RequirePermission permission="inventory:read"><ProductDetailPage /></RequirePermission>} />
-          <Route path="inventory/batches/new" element={<RequirePermission permission="inventory:register-entry"><BatchEntryPage /></RequirePermission>} />
-          <Route path="inventory/batches/:id" element={<RequirePermission permission="inventory:read"><BatchDetailPage /></RequirePermission>} />
-          <Route path="inventory/promotions/new" element={<RequirePermission permission="inventory:configure-promotions"><PromotionCreatePage /></RequirePermission>} />
-          <Route path="inventory/write-offs/new" element={<RequirePermission permission="inventory:register-write-off"><BatchWriteOffPage /></RequirePermission>} />
-          <Route path="inventory/clinical-uses/new" element={<RequirePermission permission="inventory:register-clinical-use"><ClinicalUsePage /></RequirePermission>} />
-          <Route path="inventory/movements" element={<RequirePermission permission="inventory:read-reports"><InventoryMovementsPage /></RequirePermission>} />
-          <Route path="inventory/sales/new" element={<RequirePermission permission="inventory:register-exit"><SalesPage /></RequirePermission>} />
-          <Route path="inventory/sales" element={<RequirePermission permission="inventory:read"><SalesPage historyOnly /></RequirePermission>} />
-          <Route path="inventory/sale-returns/new" element={<RequirePermission permission="inventory:register-sale-return"><SaleReturnPage /></RequirePermission>} />
+          <Route path="inventory/products" element={<RequirePermission permission="inventory:read" message="No tiene permisos para acceder a esta opción"><ProductsPage /></RequirePermission>} />
+          <Route path="inventory/low-stock-alerts" element={<RequirePermission permission="inventory:read" message="No tiene permisos para acceder a esta opción"><LowStockAlertsPage /></RequirePermission>} />
+          <Route path="inventory/products/new" element={<RequirePermission permission="inventory:manage-products" message="No tiene permisos para acceder a esta opción"><ProductFormPage /></RequirePermission>} />
+          <Route path="inventory/products/:id/edit" element={<RequirePermission permission="inventory:manage-products" message="No tiene permisos para acceder a esta opción"><ProductFormPage /></RequirePermission>} />
+          <Route path="inventory/categories" element={<RequirePermission permission="inventory:read" message="No tiene permisos para acceder a esta opción"><CatalogPage type="category" /></RequirePermission>} />
+          <Route path="inventory/brands" element={<RequirePermission permission="inventory:read" message="No tiene permisos para acceder a esta opción"><CatalogPage type="brand" /></RequirePermission>} />
+          <Route path="inventory/products/:id" element={<RequirePermission permission="inventory:read" message="No tiene permisos para acceder a esta opción"><ProductDetailPage /></RequirePermission>} />
+          <Route path="inventory/batches/new" element={<RequirePermission permission="inventory:register-entry" message="No tiene permisos para acceder a esta opción"><BatchEntryPage /></RequirePermission>} />
+          <Route path="inventory/batches/:id" element={<RequirePermission permission="inventory:read" message="No tiene permisos para acceder a esta opción"><BatchDetailPage /></RequirePermission>} />
+          <Route path="inventory/promotions/new" element={<RequirePermission permission="inventory:configure-promotions" message="No tiene permisos para acceder a esta opción"><PromotionCreatePage /></RequirePermission>} />
+          <Route path="inventory/write-offs/new" element={<RequirePermission permission="inventory:register-write-off" message="No tiene permisos para acceder a esta opción"><BatchWriteOffPage /></RequirePermission>} />
+          <Route path="inventory/clinical-uses/new" element={<RequirePermission permission="inventory:register-clinical-use" message="No tiene permisos para acceder a esta opción"><ClinicalUsePage /></RequirePermission>} />
+          <Route path="inventory/movements" element={<RequirePermission permission="inventory:read-reports" message="No tiene permisos para acceder a esta opción"><InventoryMovementsPage /></RequirePermission>} />
+          <Route path="inventory/sales/new" element={<RequirePermission permission="inventory:register-exit" message="No tiene permisos para acceder a esta opción"><SalesPage /></RequirePermission>} />
+          <Route path="inventory/sales" element={<RequirePermission permission="inventory:read" message="No tiene permisos para acceder a esta opción"><SalesPage historyOnly /></RequirePermission>} />
+          <Route path="inventory/sale-returns/new" element={<RequirePermission permission="inventory:register-sale-return" message="No tiene permisos para acceder a esta opción"><SaleReturnPage /></RequirePermission>} />
           <Route path="inventory/suppliers" element={<RequirePermission permission="suppliers:read"><SuppliersPage /></RequirePermission>} />
           <Route path="inventory/suppliers/new" element={<RequirePermission permission="suppliers:create"><SupplierFormPage /></RequirePermission>} />
           <Route path="inventory/purchase-orders" element={<RequirePermission permission="purchase-orders:read"><PurchaseOrdersPage /></RequirePermission>} />

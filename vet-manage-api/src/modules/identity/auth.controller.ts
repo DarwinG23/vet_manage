@@ -58,7 +58,13 @@ export class AuthController {
   @Get('me')
   @Authenticated()
   async me(@Req() request: AuthenticatedRequest) {
-    const profile = request.user && (await this.access.getSessionProfile(request.user.id));
+    if (!request.user) throw ApiException.unauthorized();
+    let profile;
+    try {
+      profile = await this.access.getSessionProfile(request.user.id);
+    } catch {
+      throw ApiException.serviceUnavailable();
+    }
     if (!profile) throw ApiException.unauthorized();
     return success(profile);
   }

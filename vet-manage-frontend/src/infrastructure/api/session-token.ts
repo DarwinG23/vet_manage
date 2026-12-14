@@ -4,8 +4,10 @@ import { isApiResponse } from './api-response';
 // El token de acceso vive solo en memoria; el refresh token está en una cookie httpOnly.
 let accessToken: string | null = null;
 let pendingRefresh: Promise<unknown | null> | null = null;
+const serviceUnavailableMessage = 'El servicio de usuarios no está disponible. Intente más tarde';
 
 const expiredListeners = new Set<() => void>();
+const unavailableListeners = new Set<() => void>();
 const refreshedListeners = new Set<(session: unknown) => void>();
 
 async function requestRefresh(): Promise<unknown | null> {
@@ -13,12 +15,15 @@ async function requestRefresh(): Promise<unknown | null> {
     method: 'POST',
     credentials: 'include',
     headers: { Accept: 'application/json' },
-  }).catch(() => null);
-  if (!response?.ok) return null;
+  }).catch(() => {
+    throw new Error(serviceUnavailableMessage);
+  });
+  if (response.status >= 500) throw new Error(serviceUnavailableMessage);
+  if (!response.ok) return null;
 
   const body: unknown = await response.json().catch(() => null);
   const data = isApiResponse<{ accessToken?: string }>(body) ? body.data : undefined;
-  if (!data?.accessToken) return null;
+  if (!data?.accessToken) throw new Error(serviceUnavailableMessage);
 
   accessToken = data.accessToken;
   return data;
@@ -58,6 +63,12 @@ export const sessionToken = {
       expiredListeners.delete(listener);
     };
   },
+  onUnavailable(listener: () => void) {
+    unavailableListeners.add(listener);
+    return () => {
+      unavailableListeners.delete(listener);
+    };
+  },
   onRefreshed(listener: (session: unknown) => void) {
     refreshedListeners.add(listener);
     return () => {
@@ -67,5 +78,9 @@ export const sessionToken = {
   expire() {
     accessToken = null;
     expiredListeners.forEach((listener) => listener());
+  },
+  unavailable() {
+    accessToken = null;
+    unavailableListeners.forEach((listener) => listener());
   },
 };

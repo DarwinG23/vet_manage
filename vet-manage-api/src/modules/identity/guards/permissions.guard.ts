@@ -22,7 +22,12 @@ export class PermissionsGuard implements CanActivate {
     const user = context.switchToHttp().getRequest<AuthenticatedRequest>().user;
     if (!user) throw ApiException.unauthorized();
 
-    const granted = await this.access.getPermissionKeys(user.id);
+    let granted: Set<string>;
+    try {
+      granted = await this.access.getPermissionKeys(user.id);
+    } catch {
+      throw ApiException.serviceUnavailable();
+    }
     if (!required.every((key) => granted.has(key))) throw ApiException.forbidden('No tiene permisos para realizar esta acción');
 
     return true;

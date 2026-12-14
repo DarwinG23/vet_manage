@@ -552,7 +552,7 @@ export class InventoryService {
 
   // HU-02: registra el lote y suma su cantidad al stock en una sola transacción.
   // Si algo falla, no se crea el lote ni cambian las existencias.
-  async registerBatchEntry(input: RegisterBatchEntryDto) {
+  async registerBatchEntry(input: RegisterBatchEntryDto, userId: string) {
     const validation = validateBatchEntryInput(input);
     if (!validation.valid) {
       const messages = Object.values(validation.errors);
@@ -574,6 +574,17 @@ export class InventoryService {
         where: { id: productId },
         data: { stock: { increment: initialQuantity } },
         select: { id: true, code: true, name: true, stock: true },
+      });
+      await tx.inventoryMovement.create({
+        data: {
+          batchId: batch.id,
+          type: 'ENTRADA',
+          quantity: initialQuantity,
+          stockBefore: 0,
+          stockAfter: initialQuantity,
+          reason: 'Entrada inicial de lote',
+          userId,
+        },
       });
 
       return {

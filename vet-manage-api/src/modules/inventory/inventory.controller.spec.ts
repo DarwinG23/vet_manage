@@ -79,6 +79,17 @@ describe('InventoryController RBAC (HU-01)', () => {
     expect(adjustBatchStock).toHaveBeenCalledWith('batch-1', { newQuantity: 18, reason: 'Conteo físico' }, 'user-1');
   });
 
+  it('records a batch entry with the authenticated user', async () => {
+    const entry = { id: 'batch-1', availableQuantity: 8 };
+    const registerBatchEntry = vi.fn().mockResolvedValue(entry);
+    const controller = new InventoryController({ registerBatchEntry } as never);
+
+    await expect(controller.registerBatchEntry({ productId: 'product-1' } as never, {
+      user: { id: 'user-1', personId: 'person-1' },
+    } as never)).resolves.toMatchObject({ statusCode: 201, data: entry });
+    expect(registerBatchEntry).toHaveBeenCalledWith({ productId: 'product-1' }, 'user-1');
+  });
+
   it('protects product inventory detail with JWT and inventory:read', () => {
     const handler = Object.getOwnPropertyDescriptor(InventoryController.prototype, 'getProduct')?.value;
 
