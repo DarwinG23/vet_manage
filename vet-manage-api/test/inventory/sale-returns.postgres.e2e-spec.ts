@@ -16,7 +16,7 @@ import { SalesService } from '../../src/modules/sales/services/sales.service.js'
 
 const url = process.env.INVENTORY_TEST_DATABASE_URL;
 
-describe.skipIf(!url)('HU-18a · HTTP y PostgreSQL', () => {
+describe.skipIf(!url)('HU-18 · HTTP y PostgreSQL', () => {
   let db: PrismaClient;
   let app: INestApplication;
   let productId: string;
@@ -112,6 +112,51 @@ describe.skipIf(!url)('HU-18a · HTTP y PostgreSQL', () => {
       soldQuantity: 5, returnedQuantity: 2, remainingQuantity: 3,
     }]);
     expect((await lines(other.saleId)).body.data.items[0].remainingQuantity).toBe(5);
+  });
+
+  it('HU-18b · devuelve a stock solo los accesorios aptos y registra saldos y responsable', async () => {
+    const item = await sale(2);
+    const before = await db.batch.findUniqueOrThrow({ where: { id: batchId } });
+    const response = await register({ ...item, ...draft }).expect(201);
+    const after = await db.batch.findUniqueOrThrow({ where: { id: batchId } });
+    const movement = await db.inventoryMovement.findFirstOrThrow({ where: { batchId, type: 'DEVOLUCION_VENTA' }, orderBy: { occurredAt: 'desc' } });
+    expect(after.availableQuantity).toBe(before.availableQuantity + 2);
+    expect(movement).toMatchObject({ quantity: 2, stockBefore: before.availableQuantity, stockAfter: after.availableQuantity, reason: draft.reason, userId });
+    expect(response.body.data.condition).toBe('Apto para venta');
+  });
+
+  it('HU-18b · registra un accesorio no apto sin aumentar existencias', async () => {
+    const item = await sale(1);
+    const before = await db.batch.findUniqueOrThrow({ where: { id: batchId } });
+    await register({ ...item, ...draft, quantity: 1, condition: 'No apto para venta', reason: 'Producto dañado' }).expect(201);
+    const after = await db.batch.findUniqueOrThrow({ where: { id: batchId } });
+    const movement = await db.inventoryMovement.findFirstOrThrow({ where: { batchId, type: 'DEVOLUCION_VENTA' }, orderBy: { occurredAt: 'desc' } });
+    expect(after.availableQuantity).toBe(before.availableQuantity);
+    expect(movement).toMatchObject({ quantity: 1, stockBefore: before.availableQuantity, stockAfter: before.availableQuantity, reason: 'Producto dañado', userId });
+  });
+
+  it('HU-18b · rechaza otras categorías sin cambiar lote ni registrar devolución o movimiento', async () => {
+    const category = await db.category.create({ data: { name: prefix + '-Alimentos' } });
+    const product = await db.product.create({ data: {
+      code: randomUUID(), name: 'Alimento', stock: 4, unitPrice: 5, brandId, categoryId: category.id,
+      batches: { create: { code: 'L-OTRO', initialQuantity: 4, availableQuantity: 4, expirationDate: new Date('2030-12-31') } },
+    }, include: { batches: true } });
+    const batch = product.batches[0];
+    const originalSale = await db.sale.create({ data: {
+      status: 'PAID', subtotal: 10, total: 10,
+      details: { create: { productId: product.id, batchId: batch.id, quantity: 2, appliedUnitPrice: 5, subtotal: 10 } },
+    }, include: { details: true } });
+    saleIds.push(originalSale.id);
+    const original = { saleId: originalSale.id, saleDetailId: originalSale.details[0].id };
+    await register({ ...original, ...draft }).expect(400).then(response => {
+      expect(response.body.message).toBe('Solo se permiten devoluciones de productos de la categoría Accesorios');
+    });
+    expect((await db.batch.findUniqueOrThrow({ where: { id: batch.id } })).availableQuantity).toBe(4);
+    expect(await db.productReturn.count({ where: { saleDetailId: original.saleDetailId } })).toBe(0);
+    expect(await db.inventoryMovement.count({ where: { batchId: batch.id } })).toBe(0);
+    await db.batch.delete({ where: { id: batch.id } });
+    await db.product.delete({ where: { id: product.id } });
+    await db.category.delete({ where: { id: category.id } });
   });
 
   it('E2 y E9 · admite el total y rechaza otro registro al agotarse el saldo', async () => {

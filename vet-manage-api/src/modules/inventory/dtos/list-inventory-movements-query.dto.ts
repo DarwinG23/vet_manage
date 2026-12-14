@@ -1,10 +1,16 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import { IsEnum, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
+
+const movementTypes = ['ENTRADA', 'VENTA', 'DEVOLUCION_VENTA', 'USO_CLINICO', 'AJUSTE', 'BAJA'] as const;
 
 export class ListInventoryMovementsQueryDto {
   @IsOptional()
   @IsUUID('all', { message: 'El identificador del lote no es válido' })
   batchId?: string;
+
+  @IsOptional()
+  @IsEnum(movementTypes, { message: 'El tipo de movimiento no es válido' })
+  type?: typeof movementTypes[number];
 
   @Type(() => Number)
   @IsInt()

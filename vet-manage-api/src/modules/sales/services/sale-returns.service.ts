@@ -58,9 +58,13 @@ export class SaleReturnsService {
       `;
       requireConfirmedSale(sale?.status);
       const line = await tx.saleDetail.findFirst({
-        where: { ...accessoryLine, id: saleDetailId, saleId }, select: { batchId: true, quantity: true },
+        where: { isActive: true, id: saleDetailId, saleId },
+        select: { batchId: true, quantity: true, product: { select: { category: { select: { name: true } } } } },
       });
       if (!line) throw ApiException.badRequest('Debe seleccionar el producto y el lote de la venta');
+      if (line.product.category.name.trim().toLocaleLowerCase('es') !== 'accesorios') {
+        throw ApiException.badRequest('Solo se permiten devoluciones de productos de la categoría Accesorios');
+      }
       const previous = await tx.productReturn.aggregate({
         where: { saleDetailId, ...completedReturn }, _sum: { quantity: true },
       });
@@ -78,11 +82,38 @@ export class SaleReturnsService {
       if (remaining <= 0) throw ApiException.conflict('No existen unidades pendientes de devolución');
       if (quantity > remaining) throw ApiException.conflict('La cantidad supera las unidades pendientes de devolución');
 
+      // Bloquea el saldo del lote para que los snapshots del movimiento reflejen
+      // el valor real incluso si hay una venta o una baja concurrente.
+      const [batch] = await tx.$queryRaw<{ id: string; product_id: string; available_quantity: number }[]>`
+        SELECT id, product_id, available_quantity
+        FROM batches
+        WHERE id = ${line.batchId}::uuid
+        FOR UPDATE
+      `;
+      if (!batch) throw ApiException.badRequest('Debe seleccionar el producto y el lote de la venta');
+
       const [record] = await tx.productReturn.createManyAndReturn({
         data: { id: requestId, saleDetailId, batchId: line.batchId, quantity, reason, condition, userId, ...completedReturn },
         skipDuplicates: true,
       });
       if (!record) throw ApiException.conflict('El identificador de la solicitud ya se utilizó en otra devolución');
+      const returnsToStock = condition === 'Apto para venta';
+      const stockAfter = batch.available_quantity + (returnsToStock ? quantity : 0);
+      if (returnsToStock) {
+        await tx.batch.update({ where: { id: line.batchId }, data: { availableQuantity: { increment: quantity } } });
+        await tx.product.update({ where: { id: batch.product_id }, data: { stock: { increment: quantity } } });
+      }
+      await tx.inventoryMovement.create({
+        data: {
+          batchId: line.batchId,
+          type: 'DEVOLUCION_VENTA',
+          quantity,
+          stockBefore: batch.available_quantity,
+          stockAfter,
+          reason,
+          userId,
+        },
+      });
       return { ...record, saleId, remainingQuantity: remaining - quantity };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }

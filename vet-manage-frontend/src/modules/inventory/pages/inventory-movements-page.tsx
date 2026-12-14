@@ -1,30 +1,36 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { inventoryApi } from '../services/inventory-api';
-import type { InventoryMovement, InventoryMovementsPage as MovementsPage } from '../types';
+import type { InventoryMovement, InventoryMovementType, InventoryMovementsPage as MovementsPage } from '../types';
 import './inventory-movements.css';
 
 const MOVEMENT_LABELS: Record<InventoryMovement['type'], string> = {
-  ENTRADA: 'Entrada', VENTA: 'Venta', USO_CLINICO: 'Uso clínico', AJUSTE: 'Ajuste', BAJA: 'Baja',
+  ENTRADA: 'Entrada', VENTA: 'Venta', DEVOLUCION_VENTA: 'Devolución de venta',
+  USO_CLINICO: 'Uso clínico', AJUSTE: 'Ajuste', BAJA: 'Baja',
 };
+const movementOptions: Array<{ value: InventoryMovementType | ''; label: string }> = [
+  { value: '', label: 'Todos los movimientos' },
+  ...Object.entries(MOVEMENT_LABELS).map(([value, label]) => ({ value: value as InventoryMovementType, label })),
+];
 const dateFormat = new Intl.DateTimeFormat('es-EC', { dateStyle: 'short' });
 const timeFormat = new Intl.DateTimeFormat('es-EC', { timeStyle: 'medium' });
 
 export function InventoryMovementsPage() {
   const [result, setResult] = useState<MovementsPage | null>(null);
   const [page, setPage] = useState(1);
+  const [type, setType] = useState<InventoryMovementType | ''>('');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   useEffect(() => {
     let cancelled = false;
-    inventoryApi.listMovements(page).then((loaded) => {
+    inventoryApi.listMovements(page, undefined, type || undefined).then((loaded) => {
       if (!cancelled) { setResult(loaded); setStatus('ready'); }
     }).catch(() => {
       if (!cancelled) setStatus('error');
     });
     return () => { cancelled = true; };
-  }, [page, loadAttempt]);
+  }, [page, loadAttempt, type]);
 
   function refresh() {
     setStatus('loading');
@@ -46,6 +52,12 @@ export function InventoryMovementsPage() {
         <button className="button button--secondary" type="button" disabled={status === 'loading'} onClick={refresh}>Actualizar historial</button>
       </div>
       <div className="catalog-card">
+        <label className="field inventory-movements-filter">
+          <span>Filtrar por tipo de movimiento</span>
+          <select value={type} onChange={event => { setStatus('loading'); setPage(1); setType(event.target.value as InventoryMovementType | ''); }}>
+            {movementOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+        </label>
         {status === 'loading' && <div className="empty-state" role="status">Cargando movimientos…</div>}
         {status === 'error' && (
           <div className="empty-state" role="alert">

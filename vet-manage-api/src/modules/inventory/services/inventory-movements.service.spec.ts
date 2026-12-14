@@ -196,6 +196,13 @@ describe('InventoryMovementsService (HU-19a)', () => {
     expect(tx.batch.updateManyAndReturn).not.toHaveBeenCalled();
   });
 
+  it('filtra el historial por tipo de movimiento sin omitir trazabilidad', async () => {
+    const { service, tx } = setup();
+    await service.listMovements({ type: 'DEVOLUCION_VENTA', page: 1, pageSize: 20 });
+    expect(tx.inventoryMovement.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { type: 'DEVOLUCION_VENTA' } }));
+    expect(tx.inventoryMovement.count).toHaveBeenCalledWith({ where: { type: 'DEVOLUCION_VENTA' } });
+  });
+
   it('devuelve un historial vacío sin cambiar existencias', async () => {
     const { service, tx } = setup();
     tx.inventoryMovement.findMany.mockResolvedValue([]);

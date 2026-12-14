@@ -37,6 +37,11 @@ describe('inventoryApi HU-19a', () => {
     inventoryApi.listMovements(2, 'batch-1');
     expect(getJson).toHaveBeenCalledWith('/inventory/movements?page=2&pageSize=20&batchId=batch-1');
   });
+
+  it('filtra el historial por el tipo de movimiento seleccionado', () => {
+    inventoryApi.listMovements(1, undefined, 'DEVOLUCION_VENTA');
+    expect(getJson).toHaveBeenCalledWith('/inventory/movements?page=1&pageSize=20&type=DEVOLUCION_VENTA');
+  });
 });
 
 describe('inventoryApi.getProduct (HU-20)', () => {

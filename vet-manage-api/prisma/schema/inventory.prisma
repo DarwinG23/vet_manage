@@ -88,6 +88,7 @@ enum SaleStatus {
 enum InventoryMovementType {
   ENTRADA
   VENTA
+  DEVOLUCION_VENTA
   USO_CLINICO
   AJUSTE
   BAJA

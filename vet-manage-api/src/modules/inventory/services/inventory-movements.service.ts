@@ -82,12 +82,15 @@ export class InventoryMovementsService {
     }
   }
 
-  async listMovements({ batchId, page = 1, pageSize = 20 }: Partial<ListInventoryMovementsQueryDto>) {
+  async listMovements({ batchId, type, page = 1, pageSize = 20 }: Partial<ListInventoryMovementsQueryDto>) {
     const skip = (page - 1) * pageSize;
     if (!Number.isSafeInteger(skip) || skip > 2_147_483_647) {
       throw ApiException.badRequest('La página solicitada excede el límite permitido');
     }
-    const where: Prisma.InventoryMovementWhereInput = batchId ? { batchId } : {};
+    const where: Prisma.InventoryMovementWhereInput = {
+      ...(batchId ? { batchId } : {}),
+      ...(type ? { type } : {}),
+    };
     const { items, total } = await this.prisma.$transaction(async (tx) => ({
       items: await tx.inventoryMovement.findMany({
         where,

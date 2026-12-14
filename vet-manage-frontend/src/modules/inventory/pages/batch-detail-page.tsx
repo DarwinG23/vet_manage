@@ -14,6 +14,7 @@ import './batch-detail-page.css';
 const MOVEMENT_LABELS: Record<InventoryMovementType, string> = {
   ENTRADA: 'Entrada',
   VENTA: 'Venta',
+  DEVOLUCION_VENTA: 'Devolución de venta',
   USO_CLINICO: 'Uso clínico',
   AJUSTE: 'Ajuste manual',
   BAJA: 'Baja',

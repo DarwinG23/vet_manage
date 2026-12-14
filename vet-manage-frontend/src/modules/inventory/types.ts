@@ -105,7 +105,7 @@ export type Promotion = {
   promotionalPrice: string;
 };
 
-export type InventoryMovementType = 'ENTRADA' | 'VENTA' | 'USO_CLINICO' | 'AJUSTE' | 'BAJA';
+export type InventoryMovementType = 'ENTRADA' | 'VENTA' | 'DEVOLUCION_VENTA' | 'USO_CLINICO' | 'AJUSTE' | 'BAJA';
 
 export type BatchInventoryMovement = {
   id: string;
@@ -156,7 +156,7 @@ export type BatchWriteOffDraft = {
 
 export type InventoryMovement = {
   id: string;
-  type: 'ENTRADA' | 'VENTA' | 'USO_CLINICO' | 'AJUSTE' | 'BAJA';
+  type: InventoryMovementType;
   quantity: number;
   reason: string;
   observation: string | null;

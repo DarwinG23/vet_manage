@@ -40,6 +40,15 @@ describe('Historial de bajas HU-19a', () => {
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
   });
 
+  it('filtra por Devolución de venta y consulta solo ese tipo al backend', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('table');
+    await user.selectOptions(screen.getByLabelText('Filtrar por tipo de movimiento'), 'DEVOLUCION_VENTA');
+    await screen.findByRole('table');
+    expect(inventoryApi.listMovements).toHaveBeenLastCalledWith(1, undefined, 'DEVOLUCION_VENTA');
+  });
+
   it('muestra Sin observación si el movimiento no la tiene', async () => {
     vi.mocked(inventoryApi.listMovements).mockResolvedValue({ ...page, items: [{ ...page.items[0], observation: null }] });
     renderPage(); await screen.findByText('Sin observación');
@@ -68,10 +77,10 @@ describe('Historial de bajas HU-19a', () => {
     await screen.findByText('Página 1 de 2');
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
     await screen.findByText('Página 2 de 2');
-    expect(inventoryApi.listMovements).toHaveBeenLastCalledWith(2);
+    expect(inventoryApi.listMovements).toHaveBeenLastCalledWith(2, undefined, undefined);
     await user.click(screen.getByRole('button', { name: 'Anterior' }));
     await screen.findByText('Página 1 de 2');
-    expect(inventoryApi.listMovements).toHaveBeenLastCalledWith(1);
+    expect(inventoryApi.listMovements).toHaveBeenLastCalledWith(1, undefined, undefined);
   });
 
   it('actualiza el historial desde el servidor', async () => {

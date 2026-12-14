@@ -1,5 +1,5 @@
 import { getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
-import type { ReturnableSaleItem, SaleReturnDraft, SaleReturnResult } from '../types';
+import type { InventoryMovementType, ReturnableSaleItem, SaleReturnDraft, SaleReturnResult } from '../types';
 import type { BatchDetail, BatchEntryDraft, BatchEntryResult, BatchInventoryMovement, BatchStockAdjustmentDraft, BatchStockAdjustmentResult, BatchWriteOffDraft, BatchWriteOffResult, CatalogItem, ClinicalUseDraft, ClinicalUseResult, Consultation, ExpirationAlert, InventoryCategory, InventoryMovementsPage, LowStockAlert, Product, ProductCreateDraft, ProductDetail, ProductDraft, ProductSearchFilters, Promotion, PromotionDraft, Sale, SaleDraft } from '../types';
 
 function parseLowStockAlerts(payload: unknown): LowStockAlert[] {
@@ -45,9 +45,10 @@ export const inventoryApi = {
   registerClinicalUse(draft: ClinicalUseDraft) {
     return postJson<ClinicalUseResult, ClinicalUseDraft>('/inventory/clinical-uses', draft);
   },
-  listMovements(page = 1, batchId?: string) {
+  listMovements(page = 1, batchId?: string, type?: InventoryMovementType) {
     const query = new URLSearchParams({ page: String(page), pageSize: '20' });
     if (batchId) query.set('batchId', batchId);
+    if (type) query.set('type', type);
     return getJson<InventoryMovementsPage>(`/inventory/movements?${query.toString()}`);
   },
   listProducts(search = '', filters: ProductSearchFilters = {}) {
