@@ -1,9 +1,18 @@
 import { getJson, patchJson } from '../../../infrastructure/api/http-client';
-import type { Notification, RelatedRecord } from '../types';
+import type { Notification, NotificationListOptions, RelatedRecord } from '../types';
 
 export const notificationsApi = {
-  list(unreadOnly = false) {
-    return getJson<Notification[]>(`/notifications${unreadOnly ? '?unreadOnly=true' : ''}`);
+  list(options: boolean | NotificationListOptions = false) {
+    const query = new URLSearchParams();
+    if (typeof options === 'boolean') {
+      if (options) query.set('unreadOnly', 'true');
+    } else {
+      if (options.readStatus) query.set('readStatus', options.readStatus);
+      if (options.skip !== undefined) query.set('skip', String(options.skip));
+      if (options.take !== undefined) query.set('take', String(options.take));
+    }
+    const suffix = query.size > 0 ? `?${query.toString()}` : '';
+    return getJson<Notification[]>(`/notifications${suffix}`);
   },
   unreadCount() {
     return getJson<{ unreadCount: number }>('/notifications/unread-count');
