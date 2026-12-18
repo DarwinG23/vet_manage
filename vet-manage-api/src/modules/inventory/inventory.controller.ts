@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiException } from '../../common/errors/api-exception.js';
 import { success } from '../../common/errors/api-response.js';
 import { RequirePermissions } from '../identity/decorators/require-permissions.decorator.js';
@@ -73,6 +73,17 @@ export class InventoryController {
   async listLowStockAlerts() {
     const alerts = await this.inventoryService.listLowStockAlerts();
     return success(alerts, alerts.length === 0 ? 'No hay productos con alertas de stock bajo' : undefined);
+  }
+
+  // HU-31: migrates pre-existing low-stock products into notification cycles only on explicit request.
+  @Post('minimum-stock-alerts/reconcile')
+  @HttpCode(200)
+  @RequirePermissions('inventory:manage-products')
+  async reconcileMinimumStockAlerts() {
+    return success(
+      await this.inventoryService.reconcileMinimumStockAlerts(),
+      'Alertas de stock mínimo reconciliadas correctamente',
+    );
   }
 
   @Get('expiration-alerts')

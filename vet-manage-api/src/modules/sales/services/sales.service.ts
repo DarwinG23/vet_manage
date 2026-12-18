@@ -3,6 +3,7 @@ import { Prisma } from '../../../generated/prisma/client.js';
 import { ApiException } from '../../../common/errors/api-exception.js';
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service.js';
 import { sellableBatchWhere } from '../../inventory/services/sellable-stock.js';
+import { isRetryableTransactionConflict, lockProductsForStockChange, MinimumStockAlertsService } from '../../notifications/services/minimum-stock-alerts.service.js';
 import { validateSaleInput } from './sale-input.service.js';
 
 const saleInclude = {
@@ -28,7 +29,7 @@ export class SalesService {
         });
       } catch (error) {
         if (!(error instanceof StaleSaleStock) &&
-          !(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034')) throw error;
+          !isRetryableTransactionConflict(error)) throw error;
       }
     }
     throw ApiException.conflict('El stock cambio durante la venta. Intenta confirmar nuevamente.');
@@ -48,6 +49,7 @@ export class SalesService {
       let total = new Prisma.Decimal(0);
 
       for (const requested of [...items].sort((a, b) => a.productId.localeCompare(b.productId))) {
+        await lockProductsForStockChange(tx, [requested.productId]);
         const product = await tx.product.findFirst({
           where: { id: requested.productId, isActive: true },
           include: { batches: { where: eligible, orderBy: [{ expirationDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] } },
@@ -107,6 +109,7 @@ export class SalesService {
           } },
         } });
       }
+      await MinimumStockAlertsService.evaluate(tx, [...new Set(lines.map(({ productId }) => productId))]);
       return this.serializeSale(await tx.sale.findUniqueOrThrow({
         where: { id: sale.id },
         include: saleInclude,

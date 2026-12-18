@@ -13,9 +13,11 @@ export class NotificationsController {
   async list(
     @Req() request: AuthenticatedRequest,
     @Query('unreadOnly') unreadOnly?: string,
+    @Query('readStatus') readStatus?: string,
+    @Query('skip') skip?: string,
     @Query('take') take?: string,
   ) {
-    return success(await this.notificationsService.list(request.user!.id, { unreadOnly, take }));
+    return success(await this.notificationsService.list(request.user!.id, { unreadOnly, readStatus, skip, take }));
   }
 
   @Get('unread-count')

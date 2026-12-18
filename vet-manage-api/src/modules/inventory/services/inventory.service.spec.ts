@@ -69,6 +69,7 @@ function createPrismaMock() {
     $queryRaw: vi.fn().mockResolvedValue([{ code: 'PR-001' }]),
     product: {
       findFirst: transactionProductFindFirst,
+      findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue({
         id: 'product-1', code: 'PR-001', name: 'Producto', description: null,
         unitPrice: new Prisma.Decimal('25.50'), minimumStock: null, category: { id: 'category-1', name: 'Alimentos' },
@@ -324,6 +325,7 @@ describe('InventoryService', () => {
         updatedAt: new Date('2026-01-01T00:00:00.000Z'),
       }];
       const tx = {
+        $queryRaw: vi.fn().mockResolvedValue([]),
         product: {
           findFirst: vi.fn(async ({ where, select }: {
             where: { id: string; isActive?: boolean };
@@ -333,11 +335,16 @@ describe('InventoryService', () => {
             if (select) return { id: product.id };
             return { ...product, batches: [...batches] };
           }),
+          findMany: vi.fn(async () => [{
+            id: product.id, code: product.code, name: product.name, stock: product.stock,
+            minimumStock: product.minimumStock, isActive: product.isActive,
+          }]),
           update: vi.fn(async ({ data }: { where: { id: string }; data: { stock: { increment: number } } }) => {
             product.stock += data.stock.increment;
             return { id: product.id, code: product.code, name: product.name, stock: product.stock };
           }),
         },
+        minimumStockAlert: { findFirst: vi.fn().mockResolvedValue(null) },
         batch: {
           create: vi.fn(async ({ data }: { data: {
             productId: string;
@@ -584,7 +591,7 @@ describe('InventoryService', () => {
       category: { id: 'category-1' }, brand: { id: 'brand-1' },
     });
 
-    expect(tx.$queryRaw).toHaveBeenCalledOnce();
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
     expect(tx.product.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ code: 'PR-042', minimumStock: 10 }),
     }));
@@ -1179,8 +1186,10 @@ describe('InventoryService', () => {
 
     function createBatchMock() {
       const tx = {
+        $queryRaw: vi.fn().mockResolvedValue([]),
         product: {
           findFirst: vi.fn().mockResolvedValue({ id: PRODUCT_ID }),
+          findMany: vi.fn().mockResolvedValue([]),
           update: vi.fn().mockResolvedValue({ id: PRODUCT_ID, code: 'PR-001', name: 'Alimento para perro', stock: 50 }),
         },
         batch: {
@@ -1283,6 +1292,7 @@ describe('InventoryService', () => {
     function createMinimumStockMock(initial: number | null) {
       const product = { id: PRODUCT_ID, minimumStock: initial };
       const tx = {
+        $queryRaw: vi.fn().mockResolvedValue([]),
         product: {
           findFirst: vi.fn(async ({ where }: { where: { id: string; isActive: boolean } }) =>
             where.id === PRODUCT_ID && where.isActive
@@ -1293,6 +1303,7 @@ describe('InventoryService', () => {
             product.minimumStock = data.minimumStock;
             return { id: PRODUCT_ID, minimumStock: product.minimumStock };
           }),
+          findMany: vi.fn().mockResolvedValue([]),
         },
       };
       return { product, tx, prisma: { $transaction: vi.fn((callback) => callback(tx)) } };
@@ -1374,6 +1385,7 @@ describe('InventoryService', () => {
     function createAdjustmentMock({ batchQuantity = 20, productStock = 30 } = {}) {
       const state = { batchQuantity, productStock };
       const tx = {
+        $queryRaw: vi.fn().mockResolvedValue([]),
         batch: {
           findUnique: vi.fn(async () => ({ id: BATCH_ID, productId: PRODUCT_ID, availableQuantity: state.batchQuantity })),
           updateMany: vi.fn(async ({ where, data }: {
@@ -1387,6 +1399,7 @@ describe('InventoryService', () => {
         },
         product: {
           findUnique: vi.fn(async () => ({ id: PRODUCT_ID, stock: state.productStock })),
+          findMany: vi.fn().mockResolvedValue([]),
           updateMany: vi.fn(async ({ where, data }: {
             where: { id: string; stock?: { gte: number } };
             data: { stock: { increment?: number; decrement?: number } };

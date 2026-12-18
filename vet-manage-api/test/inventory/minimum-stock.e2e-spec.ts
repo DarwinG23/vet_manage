@@ -16,7 +16,7 @@ const MISSING = '123e4567-e89b-12d3-a456-426614174999';
 describe('PATCH /inventory/products/:id/minimum-stock (HU-03, e2e)', () => {
   let app: INestApplication;
   let permissions: Set<string>;
-  let products: Array<{ id: string; minimumStock: number | null; isActive: boolean }>;
+  let products: Array<{ id: string; minimumStock: number | null; stock: number; code: string; name: string; isActive: boolean }>;
 
   const tokens = { verify: vi.fn(async () => 'user-1') };
   const access = {
@@ -26,11 +26,13 @@ describe('PATCH /inventory/products/:id/minimum-stock (HU-03, e2e)', () => {
 
   // Base de datos en memoria con la forma que usa InventoryService.
   const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     product: {
       findFirst: vi.fn(async ({ where }: { where: { id: string; isActive: boolean } }) => {
         const product = products.find((item) => item.id === where.id && item.isActive);
         return product ? { id: product.id, minimumStock: product.minimumStock } : null;
       }),
+      findMany: vi.fn(async () => products),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: { minimumStock: number } }) => {
         const product = products.find((item) => item.id === where.id && item.isActive);
         if (!product) throw { code: 'P2025' };
@@ -38,6 +40,7 @@ describe('PATCH /inventory/products/:id/minimum-stock (HU-03, e2e)', () => {
         return { id: product.id, minimumStock: product.minimumStock };
       }),
     },
+    minimumStockAlert: { findFirst: vi.fn().mockResolvedValue(null) },
   };
   const prisma = { $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx)) };
 
@@ -61,7 +64,7 @@ describe('PATCH /inventory/products/:id/minimum-stock (HU-03, e2e)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    products = [{ id: PRODUCT_ID, minimumStock: null, isActive: true }];
+    products = [{ id: PRODUCT_ID, minimumStock: null, stock: 30, code: 'PR-001', name: 'Producto de prueba', isActive: true }];
     permissions = new Set(['inventory:manage-products']);
   });
 

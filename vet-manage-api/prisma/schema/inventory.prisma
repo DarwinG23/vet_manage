@@ -46,6 +46,7 @@ model Product {
   category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   brand    Marca    @relation(fields: [brandId], references: [id], onDelete: Restrict)
   batches  Batch[]
+  minimumStockAlerts MinimumStockAlert[]
   saleDetails SaleDetail[]
   purchaseOrderItems PurchaseOrderItem[]
   procedureSupplies ProcedureSupply[]

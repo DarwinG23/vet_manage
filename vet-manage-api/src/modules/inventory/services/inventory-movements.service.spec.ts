@@ -17,11 +17,13 @@ function setup(availableQuantity = 20, stock = 30) {
     user: { id: userId, person: { firstName: 'Bodeguero', lastName: 'Prueba' } },
   };
   const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     batch: {
       findUnique: vi.fn().mockResolvedValue(batch),
       updateManyAndReturn: vi.fn().mockResolvedValue([{ ...batch, availableQuantity: movement.stockAfter }]),
     },
     product: {
+      findMany: vi.fn().mockResolvedValue([]),
       updateManyAndReturn: vi.fn().mockResolvedValue([{ id: 'product-1', stock: stock - input.quantity }]),
     },
     inventoryMovement: {

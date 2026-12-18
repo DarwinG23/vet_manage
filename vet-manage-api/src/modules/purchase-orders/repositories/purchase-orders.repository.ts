@@ -4,6 +4,7 @@ import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service.js';
 import type { PurchaseOrderStatusFilter } from '../dtos/list-purchase-orders-query.dto.js';
 import { PURCHASE_ORDER_MESSAGES as M } from '../services/purchase-order-input.js';
+import { lockProductsForStockChange, MinimumStockAlertsService } from '../../notifications/services/minimum-stock-alerts.service.js';
 
 const supplierSelection = { id: true, businessName: true, ruc: true } as const;
 
@@ -185,6 +186,17 @@ export class PurchaseOrdersRepository {
     lines: RegisterReceiptLine[],
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT "id" FROM "purchase_orders" WHERE "id" = ${orderId}::uuid FOR UPDATE
+      `);
+      const initialOrder = await tx.purchaseOrder.findUnique({
+        where: { id: orderId },
+        select: receivableOrderSelection,
+      });
+      if (!initialOrder) throw ApiException.notFound('Orden de compra no encontrada');
+
+      await lockProductsForStockChange(tx, initialOrder.items.map(({ product }) => product.id));
+
       const order = await tx.purchaseOrder.findUnique({
         where: { id: orderId },
         select: receivableOrderSelection,
@@ -272,6 +284,8 @@ export class PurchaseOrdersRepository {
         ? 'RECEIVED'
         : 'PARTIALLY_RECEIVED';
       await tx.purchaseOrder.update({ where: { id: orderId }, data: { status }, select: { id: true } });
+      await MinimumStockAlertsService.evaluate(tx, [...new Set(lines.map(({ purchaseOrderItemId }) =>
+        order.items.find(({ id }) => id === purchaseOrderItemId)!.product.id))]);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 

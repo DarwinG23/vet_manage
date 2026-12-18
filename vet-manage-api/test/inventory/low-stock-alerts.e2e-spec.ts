@@ -32,11 +32,14 @@ describe('GET /inventory/low-stock-alerts (HU-04, HTTP integration with mocked P
   const productFindMany = vi.fn(async ({ where }: {
     where: { isActive: boolean; minimumStock: { not: null } };
   }) => products.filter((item) => item.isActive && item.minimumStock !== where.minimumStock.not));
+  const activeAlertByProduct = new Map<string, { id: string }>();
   const transactionProduct = {
     findFirst: vi.fn(async ({ where }: { where: { id: string; isActive: boolean } }) => {
       const item = products.find((product) => product.id === where.id && product.isActive === where.isActive);
       return item ? { id: item.id, minimumStock: item.minimumStock } : null;
     }),
+    findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+      products.filter(({ id }) => where.id.in.includes(id))),
     update: vi.fn(async ({ where, data }: { where: { id: string }; data: { minimumStock: number } }) => {
       const item = products.find((product) => product.id === where.id && product.isActive);
       if (!item) throw { code: 'P2025' };
@@ -44,14 +47,37 @@ describe('GET /inventory/low-stock-alerts (HU-04, HTTP integration with mocked P
       return { id: item.id, minimumStock: item.minimumStock };
     }),
   };
+  const minimumStockAlert = {
+    findFirst: vi.fn(async ({ where }: { where: { productId: string } }) => activeAlertByProduct.get(where.productId) ?? null),
+    create: vi.fn(async ({ data }: { data: { productId: string } }) => {
+      const alert = { id: `alert-${data.productId}`, ...data };
+      activeAlertByProduct.set(data.productId, { id: alert.id });
+      return { id: alert.id };
+    }),
+    updateMany: vi.fn(async ({ where }: { where: { id: string } }) => {
+      const entry = [...activeAlertByProduct.entries()].find(([, alert]) => alert.id === where.id);
+      if (entry) activeAlertByProduct.delete(entry[0]);
+      return { count: entry ? 1 : 0 };
+    }),
+  };
+  const queryRaw = vi.fn().mockResolvedValue([]);
   const prisma = {
+    $queryRaw: queryRaw,
     product: {
       findMany: productFindMany,
       findFirst: transactionProduct.findFirst,
       update: transactionProduct.update,
     },
-    $transaction: vi.fn(async (callback: (tx: { product: typeof transactionProduct }) => Promise<unknown>) =>
-      callback({ product: transactionProduct })),
+    $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      product: transactionProduct,
+      minimumStockAlert,
+      notificationType: { findUnique: vi.fn().mockResolvedValue({
+        id: 'low-stock-type', isActive: true, rolesDestino: ['manager', 'warehouse_keeper'],
+      }) },
+      user: { findMany: vi.fn().mockResolvedValue([]) },
+      notification: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      $queryRaw: queryRaw,
+    })),
   };
 
   beforeAll(async () => {
@@ -79,6 +105,7 @@ describe('GET /inventory/low-stock-alerts (HU-04, HTTP integration with mocked P
       { id: 'product-1', code: 'PR-001', name: 'Alimento para perro', stock: 8, minimumStock: 10, isActive: true },
       { id: 'product-2', code: 'PR-002', name: 'Arena para gato', stock: 15, minimumStock: 10, isActive: true },
     ];
+    activeAlertByProduct.clear();
   });
 
   afterAll(async () => {
@@ -87,6 +114,12 @@ describe('GET /inventory/low-stock-alerts (HU-04, HTTP integration with mocked P
 
   function getAlerts() {
     return request(app.getHttpServer()).get('/inventory/low-stock-alerts').set('Authorization', 'Bearer t');
+  }
+
+  function reconcileAlerts() {
+    return request(app.getHttpServer())
+      .post('/inventory/minimum-stock-alerts/reconcile')
+      .set('Authorization', 'Bearer t');
   }
 
   it('devuelve las alertas actuales en el contrato estándar y excluye stock superior', async () => {
@@ -110,6 +143,27 @@ describe('GET /inventory/low-stock-alerts (HU-04, HTTP integration with mocked P
 
     permissions = new Set(['inventory:register-entry']);
     await getAlerts().expect(403);
+    expect(productFindMany).not.toHaveBeenCalled();
+  });
+
+  it('reconcilia productos existentes solo por solicitud autorizada y sin duplicar ciclos', async () => {
+    const first = await reconcileAlerts().expect(200);
+    expect(first.body).toMatchObject({
+      success: true,
+      data: { evaluatedProducts: 2, createdAlerts: 1 },
+    });
+    expect(activeAlertByProduct.size).toBe(1);
+
+    const repeated = await reconcileAlerts().expect(200);
+    expect(repeated.body.data).toEqual({ evaluatedProducts: 2, createdAlerts: 0 });
+    expect(activeAlertByProduct.size).toBe(1);
+  });
+
+  it('blocks HU-31 reconciliation without a session or product-management permission', async () => {
+    await request(app.getHttpServer()).post('/inventory/minimum-stock-alerts/reconcile').expect(401);
+
+    permissions = new Set(['inventory:read']);
+    await reconcileAlerts().expect(403);
     expect(productFindMany).not.toHaveBeenCalled();
   });
 
