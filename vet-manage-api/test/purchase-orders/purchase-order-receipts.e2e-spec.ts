@@ -28,7 +28,7 @@ describe('Recepción de órdenes de compra (HU-28, e2e)', () => {
   let app: INestApplication;
   let permissions: Set<string>;
   let orders: Order[];
-  let products: Array<{ id: string; code: string; name: string; stock: number; isActive: boolean }>;
+  let products: Array<{ id: string; code: string; name: string; stock: number; minimumStock: number | null; isActive: boolean }>;
   let batches: Array<{ id: string; productId: string; code: string; expirationDate: Date; initialQuantity: number; availableQuantity: number }>;
   let movements: Array<Record<string, unknown>>;
   let receipts: Array<{
@@ -129,6 +129,7 @@ describe('Recepción de órdenes de compra (HU-28, e2e)', () => {
       }),
     },
     product: {
+      findMany: vi.fn(async () => products),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: { stock: { increment: number } } }) => {
         const product = products.find(({ id }) => id === where.id)!;
         product.stock += data.stock.increment;
@@ -142,6 +143,8 @@ describe('Recepción de órdenes de compra (HU-28, e2e)', () => {
         return movement;
       }),
     },
+    minimumStockAlert: { findFirst: vi.fn().mockResolvedValue(null) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(async (operation: unknown) => {
       if (typeof operation === 'function') return operation(prisma);
       return Promise.all(operation as Promise<unknown>[]);
@@ -169,8 +172,8 @@ describe('Recepción de órdenes de compra (HU-28, e2e)', () => {
   beforeEach(() => {
     sequence = 0;
     products = [
-      { id: DOG_FOOD, code: 'PR-001', name: 'Alimento para perro', stock: 40, isActive: true },
-      { id: SHAMPOO, code: 'PR-002', name: 'Shampoo', stock: 5, isActive: true },
+      { id: DOG_FOOD, code: 'PR-001', name: 'Alimento para perro', stock: 40, minimumStock: null, isActive: true },
+      { id: SHAMPOO, code: 'PR-002', name: 'Shampoo', stock: 5, minimumStock: null, isActive: true },
     ];
     orders = [{
       id: ORDER,

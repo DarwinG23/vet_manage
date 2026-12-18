@@ -16,9 +16,11 @@ const lot = (code: string, availableQuantity: number, expirationDate = VALID): T
 // Los lotes se entregan ya ordenados, como los devuelve la consulta.
 function setup(batches: TestBatch[] = [lot('L-ANT-001', 20), lot('L-ANT-002', 20)]) {
   const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     cita: { findFirst: vi.fn().mockResolvedValue({ id: appointmentId, numero: 7 }) },
     product: {
       findFirst: vi.fn().mockResolvedValue({ id: productId }),
+      findMany: vi.fn().mockResolvedValue([]),
       updateManyAndReturn: vi.fn().mockResolvedValue([{ id: productId, stock: 37 }]),
     },
     batch: {

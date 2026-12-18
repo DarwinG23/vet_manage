@@ -22,9 +22,12 @@ const RELATED_ENTITY_ROUTES: Record<RelatedEntityType, (id: string) => string> =
   BRAND: () => '/inventory/brands',
 };
 
-type NotificationWithType = Prisma.NotificationGetPayload<{
-  include: { type: { select: { code: true; name: true } } };
-}>;
+const notificationInclude = {
+  type: { select: { code: true, name: true } },
+  minimumStockAlert: { include: { product: { select: { stock: true, minimumStock: true } } } },
+} satisfies Prisma.NotificationInclude;
+
+type NotificationWithType = Prisma.NotificationGetPayload<{ include: typeof notificationInclude }>;
 
 @Injectable()
 export class NotificationsService {
@@ -33,14 +36,16 @@ export class NotificationsService {
     private readonly access: AccessService,
   ) {}
 
-  async list(userId: string, options: { unreadOnly?: string; take?: string } = {}) {
+  async list(userId: string, options: { unreadOnly?: string; readStatus?: string; skip?: string; take?: string } = {}) {
+    const leida = this.parseReadStatus(options.readStatus, options.unreadOnly);
     const notifications = await this.prisma.notification.findMany({
       where: {
         userId,
-        ...(options.unreadOnly === 'true' ? { leida: false } : {}),
+        ...(leida === undefined ? {} : { leida }),
       },
-      include: { type: { select: { code: true, name: true } } },
-      orderBy: { fechaEmitida: 'desc' },
+      include: notificationInclude,
+      orderBy: [{ fechaEmitida: 'desc' }, { id: 'desc' }],
+      skip: this.parseSkip(options.skip),
       take: this.parseTake(options.take),
     });
 
@@ -62,7 +67,7 @@ export class NotificationsService {
 
     const notification = await this.prisma.notification.findFirst({
       where: { id, userId },
-      include: { type: { select: { code: true, name: true } } },
+      include: notificationInclude,
     });
 
     if (!notification) throw ApiException.notFound('Notificación no encontrada');
@@ -151,6 +156,30 @@ export class NotificationsService {
     return Math.min(parsed, 100);
   }
 
+  private parseSkip(value?: string) {
+    if (value === undefined) return 0;
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 2_147_483_647) {
+      throw ApiException.badRequest('La página de notificaciones solicitada no es válida');
+    }
+    return parsed;
+  }
+
+  private parseReadStatus(readStatus?: string, unreadOnly?: string): boolean | undefined {
+    if (readStatus === undefined) return unreadOnly === 'true' ? false : undefined;
+
+    switch (readStatus.toUpperCase()) {
+      case 'ALL':
+        return undefined;
+      case 'UNREAD':
+        return false;
+      case 'READ':
+        return true;
+      default:
+        throw ApiException.badRequest('El filtro de lectura de notificaciones no es válido');
+    }
+  }
+
   private assertUuid(id: string) {
     if (!UUID_PATTERN.test(id)) {
       throw new ApiException('Identificador de notificación inválido', 400, [], 'INVALID_NOTIFICATION_ID');
@@ -170,6 +199,19 @@ export class NotificationsService {
       fechaEmitida: notification.fechaEmitida.toISOString(),
       fechaLectura: notification.fechaLectura ? notification.fechaLectura.toISOString() : null,
       leida: notification.leida,
+      minimumStockAlert: notification.minimumStockAlert ? {
+        id: notification.minimumStockAlert.id,
+        status: notification.minimumStockAlert.resolvedAt ? 'RESOLVED' : 'ACTIVE',
+        productCode: notification.minimumStockAlert.productCode,
+        productName: notification.minimumStockAlert.productName,
+        stockAtGeneration: notification.minimumStockAlert.stockAtGeneration,
+        minimumStockAtGeneration: notification.minimumStockAlert.minimumStockAtGeneration,
+        recipientCount: notification.minimumStockAlert.recipientCount,
+        currentStock: notification.minimumStockAlert.product.stock,
+        currentMinimumStock: notification.minimumStockAlert.product.minimumStock,
+        generatedAt: notification.minimumStockAlert.generatedAt.toISOString(),
+        resolvedAt: notification.minimumStockAlert.resolvedAt?.toISOString() ?? null,
+      } : null,
     };
   }
 }

@@ -5,6 +5,7 @@ import { PrismaService } from '../../../infrastructure/database/prisma/prisma.se
 import type { RegisterClinicalUseDto } from '../dtos/register-clinical-use.dto.js';
 import { validateClinicalUseInput } from './clinical-use-input.service.js';
 import { isExpirationDateExpired } from './expiration-alerts.service.js';
+import { lockProductsForStockChange, MinimumStockAlertsService } from '../../notifications/services/minimum-stock-alerts.service.js';
 
 const personName = { select: { firstName: true, lastName: true } } as const;
 
@@ -66,6 +67,8 @@ export class ClinicalUsesService {
         const product = await tx.product.findFirst({ where: { id: productId, isActive: true }, select: { id: true } });
         if (!product) throw ApiException.notFound('El producto seleccionado no existe');
 
+        await lockProductsForStockChange(tx, [productId]);
+
         const batch = await this.takeFromBatch(tx, productId, quantity);
 
         const [updatedProduct] = await tx.product.updateManyAndReturn({
@@ -88,6 +91,7 @@ export class ClinicalUsesService {
           },
           include: movementInclude,
         });
+        await MinimumStockAlertsService.evaluate(tx, [productId]);
         return { product: updatedProduct, movement: this.toResponse(movement) };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (error) {

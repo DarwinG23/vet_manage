@@ -55,10 +55,15 @@ describe('Notifications API (HU-30, e2e)', () => {
 
   const prisma = {
     notification: {
-      findMany: vi.fn(async ({ where, take }: { where: { userId: string; leida?: boolean }; take: number }) =>
+      findMany: vi.fn(async ({ where, skip, take }: {
+        where: { userId: string; leida?: boolean };
+        skip: number;
+        take: number;
+      }) =>
         notifications
           .filter((item) => item.userId === where.userId && (where.leida === undefined || item.leida === where.leida))
-          .slice(0, take)),
+          .sort((a, b) => b.fechaEmitida.getTime() - a.fechaEmitida.getTime() || b.id.localeCompare(a.id))
+          .slice(skip, skip + take)),
       count: vi.fn(async ({ where }: { where: { userId: string; leida: boolean } }) =>
         notifications.filter((item) => item.userId === where.userId && item.leida === where.leida).length),
       updateMany: vi.fn(async ({ where, data }: {
@@ -133,7 +138,7 @@ describe('Notifications API (HU-30, e2e)', () => {
 
     expect(response.body.success).toBe(true);
     expect(response.body.data).toHaveLength(2);
-    expect(response.body.data[0]).toMatchObject({
+    expect(response.body.data.find((item: { id: string }) => item.id === NOTIFICATION_ID)).toMatchObject({
       titulo: 'Stock bajo',
       fechaEmitida: '2026-11-19T10:00:00.000Z',
       leida: false,
@@ -143,9 +148,89 @@ describe('Notifications API (HU-30, e2e)', () => {
     expect(response.body.data.some((item: { id: string }) => item.id === '88888888-8888-4888-8888-888888888888')).toBe(false);
   });
 
+  it('filters ALL, UNREAD and READ for the authenticated user and preserves unreadOnly', async () => {
+    notifications = [
+      notification({ id: '88888888-8888-4888-8888-888888888881', leida: false }),
+      notification({ id: '88888888-8888-4888-8888-888888888882', leida: true }),
+      notification({ id: '99999999-9999-4999-8999-999999999999', userId: OTHER_USER_ID, leida: false }),
+    ];
+
+    const all = await get('/notifications?readStatus=ALL').expect(200);
+    const unread = await get('/notifications?readStatus=UNREAD').expect(200);
+    const read = await get('/notifications?readStatus=READ').expect(200);
+    const legacyUnread = await get('/notifications?unreadOnly=true').expect(200);
+
+    expect(all.body.data).toHaveLength(2);
+    expect(all.body.data.some((item: { userId: string }) => item.userId === OTHER_USER_ID)).toBe(false);
+    expect(unread.body.data).toHaveLength(1);
+    expect(unread.body.data.every((item: { leida: boolean }) => !item.leida)).toBe(true);
+    expect(read.body.data).toHaveLength(1);
+    expect(read.body.data.every((item: { leida: boolean }) => item.leida)).toBe(true);
+    expect(legacyUnread.body.data).toHaveLength(1);
+    expect(prisma.notification.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: USER_ID, leida: false } }));
+  });
+
+  it('applies the read filter before take/skip so older matches remain reachable', async () => {
+    const start = new Date('2026-01-01T00:00:00.000Z').getTime();
+    notifications = Array.from({ length: 125 }, (_, index) => notification({
+      id: `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`,
+      fechaEmitida: new Date(start + index * 1000),
+      leida: index % 2 === 0,
+    }));
+
+    const page = await get('/notifications?readStatus=READ&skip=50&take=50').expect(200);
+
+    expect(page.body.data).toHaveLength(13);
+    expect(page.body.data.every((item: { leida: boolean }) => item.leida)).toBe(true);
+    expect(prisma.notification.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: USER_ID, leida: true },
+      skip: 50,
+      take: 50,
+    }));
+  });
+
+  it('rejects unknown read filters and invalid page offsets', async () => {
+    await get('/notifications?readStatus=PENDING').expect(400);
+    await get('/notifications?skip=-1').expect(400);
+  });
+
   it('returns an empty list when the user has no notifications', async () => {
     const response = await get('/notifications').expect(200);
     expect(response.body.data).toEqual([]);
+  });
+
+  it('returns stock cycle details independently from notification read status', async () => {
+    notifications = [notification({
+      leida: true,
+      fechaLectura: new Date('2026-11-19T11:00:00.000Z'),
+      minimumStockAlert: {
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        productCode: 'PR-001',
+        productName: 'Alimento',
+        stockAtGeneration: 3,
+        minimumStockAtGeneration: 5,
+        recipientCount: 1,
+        generatedAt: new Date('2026-11-19T10:00:00.000Z'),
+        resolvedAt: null,
+        product: { stock: 7, minimumStock: 5 },
+      },
+    })];
+
+    const response = await get('/notifications').expect(200);
+
+    expect(response.body.data[0]).toMatchObject({
+      leida: true,
+      minimumStockAlert: {
+        status: 'ACTIVE',
+        productName: 'Alimento',
+        productCode: 'PR-001',
+        stockAtGeneration: 3,
+        minimumStockAtGeneration: 5,
+        currentStock: 7,
+        generatedAt: '2026-11-19T10:00:00.000Z',
+        resolvedAt: null,
+      },
+    });
   });
 
   it('returns the unread count', async () => {
@@ -172,6 +257,9 @@ describe('Notifications API (HU-30, e2e)', () => {
     expect(first.body.data.fechaLectura).not.toBeNull();
     expect(second.body.data.fechaLectura).toBe(first.body.data.fechaLectura);
     expect((await get('/notifications').expect(200)).body.data).toHaveLength(1);
+    expect((await get('/notifications?readStatus=UNREAD').expect(200)).body.data).toEqual([]);
+    expect((await get('/notifications?readStatus=READ').expect(200)).body.data).toHaveLength(1);
+    expect((await get('/notifications/unread-count').expect(200)).body.data).toEqual({ unreadCount: 0 });
   });
 
   it('resolves the related record when the user has permission', async () => {

@@ -15,6 +15,7 @@ import { findExpirationAlerts, getExpirationAlertCutoff, isExpirationDateExpired
 import { validateMinimumStockInput } from './minimum-stock-input.service.js';
 import { validateProductInput } from './product-input.service.js';
 import { sellableBatchWhere } from './sellable-stock.js';
+import { lockProductsForStockChange, MinimumStockAlertsService } from '../../notifications/services/minimum-stock-alerts.service.js';
 
 function contieneLiteral(valor: string) {
   // Escapa los comodines de LIKE para buscar el texto literal en PostgreSQL.
@@ -169,6 +170,10 @@ export class InventoryService {
     });
   }
 
+  reconcileMinimumStockAlerts() {
+    return MinimumStockAlertsService.reconcile(this.prisma);
+  }
+
   async listExpirationAlerts(referenceDate = new Date()) {
     const batches = await this.prisma.batch.findMany({
       where: {
@@ -226,6 +231,14 @@ export class InventoryService {
     const { newQuantity, reason } = validation.value;
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const batchReference = await tx.batch.findUnique({
+          where: { id },
+          select: { id: true, productId: true },
+        });
+        if (!batchReference) throw ApiException.notFound('Lote no encontrado');
+
+        await lockProductsForStockChange(tx, [batchReference.productId]);
+
         const batch = await tx.batch.findUnique({
           where: { id },
           select: { id: true, productId: true, availableQuantity: true },
@@ -276,6 +289,7 @@ export class InventoryService {
           },
         });
         const updatedProduct = await tx.product.findUnique({ where: { id: product.id }, select: { stock: true } });
+        await MinimumStockAlertsService.evaluate(tx, [product.id]);
 
         return {
           id: movement.id,
@@ -423,7 +437,7 @@ export class InventoryService {
         const brandId = await this.resolveCatalogReference(tx, 'brand', input.brand);
         const code = await this.generateProductCode(tx);
 
-        return tx.product.create({
+        const created = await tx.product.create({
           data: {
             code,
             name: input.name.trim(),
@@ -435,6 +449,8 @@ export class InventoryService {
           },
           include: { category: true, brand: true },
         });
+        if (minimumStockValidation?.valid) await MinimumStockAlertsService.evaluate(tx, [created.id]);
+        return created;
       });
 
       return this.serializeProduct(product);
@@ -482,7 +498,7 @@ export class InventoryService {
         const categoryId = await this.resolveCatalogReference(tx, 'category', input.category);
         const brandId = await this.resolveCatalogReference(tx, 'brand', input.brand);
 
-        return tx.product.update({
+        const updated = await tx.product.update({
           where: { id, updatedAt: input.expectedUpdatedAt },
           data: {
             name: input.name.trim(),
@@ -494,6 +510,8 @@ export class InventoryService {
           },
           include: { category: true, brand: true },
         });
+        if (minimumStockValidation?.valid) await MinimumStockAlertsService.evaluate(tx, [id]);
+        return updated;
       });
 
       return this.serializeProduct(product);
@@ -529,6 +547,13 @@ export class InventoryService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const existingProduct = await tx.product.findFirst({
+          where: { id, isActive: true },
+          select: { id: true, minimumStock: true },
+        });
+        if (!existingProduct) throw ApiException.notFound('Producto no encontrado');
+
+        await lockProductsForStockChange(tx, [id]);
         const product = await tx.product.findFirst({
           where: { id, isActive: true },
           select: { id: true, minimumStock: true },
@@ -540,6 +565,8 @@ export class InventoryService {
           data: { minimumStock: validation.value },
           select: { id: true, minimumStock: true },
         });
+
+        await MinimumStockAlertsService.evaluate(tx, [id]);
 
         return { ...updated, isFirstConfiguration: product.minimumStock === null };
       });
@@ -567,6 +594,10 @@ export class InventoryService {
       const product = await tx.product.findFirst({ where: { id: productId, isActive: true }, select: { id: true } });
       if (!product) throw ApiException.notFound('El producto seleccionado no existe');
 
+      await lockProductsForStockChange(tx, [productId]);
+      const currentProduct = await tx.product.findFirst({ where: { id: productId, isActive: true }, select: { id: true } });
+      if (!currentProduct) throw ApiException.notFound('El producto seleccionado no existe');
+
       const batch = await tx.batch.create({
         data: { productId, code, expirationDate, initialQuantity, availableQuantity: initialQuantity },
       });
@@ -575,6 +606,8 @@ export class InventoryService {
         data: { stock: { increment: initialQuantity } },
         select: { id: true, code: true, name: true, stock: true },
       });
+
+      await MinimumStockAlertsService.evaluate(tx, [productId]);
 
       return {
         batch: { ...batch, expirationDate: batch.expirationDate.toISOString().slice(0, 10) },

@@ -45,10 +45,15 @@ function createPrismaMock() {
 
   const prisma = {
     notification: {
-      findMany: vi.fn(async ({ where, take }: { where: { userId: string; leida?: boolean }; take: number }) =>
+      findMany: vi.fn(async ({ where, skip, take }: {
+        where: { userId: string; leida?: boolean };
+        skip: number;
+        take: number;
+      }) =>
         state.notifications
           .filter((item) => item.userId === where.userId && (where.leida === undefined || item.leida === where.leida))
-          .slice(0, take)),
+          .sort((a, b) => b.fechaEmitida.getTime() - a.fechaEmitida.getTime() || b.id.localeCompare(a.id))
+          .slice(skip, skip + take)),
       count: vi.fn(async ({ where }: { where: { userId: string; leida: boolean } }) =>
         state.notifications.filter((item) => item.userId === where.userId && item.leida === where.leida).length),
       updateMany: vi.fn(async ({ where, data }: {
@@ -109,7 +114,7 @@ describe('NotificationsService', () => {
     const result = await service.list(USER_ID);
 
     expect(result).toHaveLength(2);
-    expect(result[0]).toMatchObject({
+    expect(result.find((item) => item.id === NOTIFICATION_ID)).toMatchObject({
       id: NOTIFICATION_ID,
       titulo: 'Stock bajo',
       leida: false,
@@ -121,10 +126,78 @@ describe('NotificationsService', () => {
     expect(result.some((item) => item.id === '88888888-8888-4888-8888-888888888888')).toBe(false);
   });
 
+  it('filters read status before applying pagination and keeps unreadOnly compatible', async () => {
+    const { service, state, prisma } = createService();
+    state.notifications = [
+      ...Array.from({ length: 5 }, (_, index) => notification({
+        id: `88888888-8888-4888-8888-${String(index + 1).padStart(12, '0')}`,
+        fechaEmitida: new Date(`2026-11-${String(20 - index).padStart(2, '0')}T10:00:00.000Z`),
+        leida: index === 1,
+      })),
+      notification({ id: '99999999-9999-4999-8999-999999999999', userId: OTHER_USER_ID, leida: false }),
+    ];
+
+    const unreadPage = await service.list(USER_ID, { readStatus: 'UNREAD', skip: '2', take: '2' });
+    expect(unreadPage).toHaveLength(2);
+    expect(unreadPage.every(({ leida }) => !leida)).toBe(true);
+    expect(prisma.notification.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { userId: USER_ID, leida: false },
+      skip: 2,
+      take: 2,
+      orderBy: [{ fechaEmitida: 'desc' }, { id: 'desc' }],
+    }));
+
+    await expect(service.list(USER_ID, { readStatus: 'READ' })).resolves.toMatchObject([{ leida: true }]);
+    await expect(service.list(USER_ID, { unreadOnly: 'true' })).resolves.toMatchObject(
+      expect.arrayContaining([expect.objectContaining({ leida: false })]),
+    );
+    await expect(service.list(USER_ID, { unreadOnly: 'true', readStatus: 'READ' })).resolves.toMatchObject([{ leida: true }]);
+    expect((await service.list(USER_ID, { readStatus: 'ALL' })).some(({ userId }) => userId === OTHER_USER_ID)).toBe(false);
+  });
+
+  it('rejects an unknown read filter and invalid offset', async () => {
+    const { service } = createService();
+
+    await expect(service.list(USER_ID, { readStatus: 'PENDING' })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(service.list(USER_ID, { skip: '-1' })).rejects.toMatchObject({ statusCode: 400 });
+  });
+
   it('returns an empty list when the user has no notifications', async () => {
     const { service } = createService();
 
     await expect(service.list(USER_ID)).resolves.toEqual([]);
+  });
+
+  it('serializes alert state separately from the per-user read state and current product balance', async () => {
+    const { service, state } = createService();
+    state.notifications = [notification({
+      leida: true,
+      fechaLectura: new Date('2026-11-19T11:00:00.000Z'),
+      minimumStockAlert: {
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        productCode: 'PR-001',
+        productName: 'Alimento',
+        stockAtGeneration: 3,
+        minimumStockAtGeneration: 5,
+        recipientCount: 1,
+        generatedAt: new Date('2026-11-19T10:00:00.000Z'),
+        resolvedAt: null,
+        product: { stock: 3, minimumStock: 5 },
+      },
+    })];
+
+    await expect(service.list(USER_ID)).resolves.toMatchObject([{
+      leida: true,
+      minimumStockAlert: {
+        status: 'ACTIVE',
+        productCode: 'PR-001',
+        stockAtGeneration: 3,
+        minimumStockAtGeneration: 5,
+        currentStock: 3,
+        generatedAt: '2026-11-19T10:00:00.000Z',
+        resolvedAt: null,
+      },
+    }]);
   });
 
   it('returns the unread count for the authenticated user', async () => {
@@ -144,6 +217,8 @@ describe('NotificationsService', () => {
     expect(result.fechaLectura).not.toBeNull();
     expect(state.notifications[0]).toMatchObject({ leida: true });
     await expect(service.list(USER_ID)).resolves.toHaveLength(1);
+    await expect(service.list(USER_ID, { readStatus: 'UNREAD' })).resolves.toEqual([]);
+    await expect(service.list(USER_ID, { readStatus: 'READ' })).resolves.toMatchObject([{ leida: true }]);
   });
 
   it('keeps the original read date when marking an already read notification again', async () => {

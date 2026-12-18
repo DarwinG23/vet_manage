@@ -26,6 +26,27 @@ describe('InventoryController RBAC (HU-01)', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([JwtAuthGuard, PermissionsGuard]);
   });
 
+  it('protects explicit HU-31 reconciliation with the product-management permission', () => {
+    const handler = Object.getOwnPropertyDescriptor(InventoryController.prototype, 'reconcileMinimumStockAlerts')?.value;
+
+    expect(permissionOf('reconcileMinimumStockAlerts')).toEqual(['inventory:manage-products']);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([JwtAuthGuard, PermissionsGuard]);
+  });
+
+  it('returns reconciliation results in the standard response envelope', async () => {
+    const result = { evaluatedProducts: 3, createdAlerts: 3 };
+    const reconcileMinimumStockAlerts = vi.fn().mockResolvedValue(result);
+    const controller = new InventoryController({ reconcileMinimumStockAlerts } as never);
+
+    await expect(controller.reconcileMinimumStockAlerts()).resolves.toEqual({
+      statusCode: 200,
+      success: true,
+      message: 'Alertas de stock mínimo reconciliadas correctamente',
+      data: result,
+    });
+    expect(reconcileMinimumStockAlerts).toHaveBeenCalledOnce();
+  });
+
   it('returns low stock alerts in the standard response envelope, including an empty list', async () => {
     const alerts = [{ id: 'product-1', code: 'PR-001', name: 'Alimento', availableStock: 8, minimumStock: 10 }];
     const listLowStockAlerts = vi.fn().mockResolvedValueOnce(alerts).mockResolvedValueOnce([]);

@@ -38,12 +38,13 @@ type Batch = {
   initialQuantity: number;
   availableQuantity: number;
 };
+type Product = { id: string; code: string; name: string; stock: number; minimumStock: number | null; isActive: boolean };
 
 describe('POST /inventory/batches (HU-02, e2e)', () => {
   let app: INestApplication;
   let permissions: Set<string>;
   let batches: Batch[];
-  let products: Array<{ id: string; code: string; name: string; stock: number; isActive: boolean }>;
+  let products: Product[];
 
   const tokens = { verify: vi.fn(async () => 'user-1') };
   const access = {
@@ -53,9 +54,11 @@ describe('POST /inventory/batches (HU-02, e2e)', () => {
 
   // Base de datos en memoria con la misma forma que usa InventoryService.
   const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     product: {
       findFirst: vi.fn(async ({ where }: { where: { id: string; isActive: boolean } }) =>
         products.find((p) => p.id === where.id && p.isActive) ?? null),
+      findMany: vi.fn(async () => products),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: { stock: { increment: number } } }) => {
         const product = products.find((p) => p.id === where.id)!;
         product.stock += data.stock.increment;
@@ -69,6 +72,7 @@ describe('POST /inventory/batches (HU-02, e2e)', () => {
         return batch;
       }),
     },
+    minimumStockAlert: { findFirst: vi.fn().mockResolvedValue(null) },
   };
   const prisma = { $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx)) };
 
@@ -92,7 +96,7 @@ describe('POST /inventory/batches (HU-02, e2e)', () => {
 
   beforeEach(() => {
     batches = [];
-    products = [{ id: DOG_FOOD, code: 'PR-001', name: 'Alimento para perro', stock: 10, isActive: true }];
+    products = [{ id: DOG_FOOD, code: 'PR-001', name: 'Alimento para perro', stock: 10, minimumStock: null, isActive: true }];
     permissions = new Set(['inventory:register-entry']);
   });
 

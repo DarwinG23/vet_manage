@@ -9,7 +9,12 @@ const product = {
 
 function setup() {
   const tx = {
-    product: { findFirst: vi.fn().mockResolvedValue(product), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    product: {
+      findFirst: vi.fn().mockResolvedValue(product),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
     batch: { updateManyAndReturn: vi.fn().mockResolvedValueOnce([{ availableQuantity: 0 }]).mockResolvedValueOnce([{ availableQuantity: 7 }]) },
     sale: {
       create: vi.fn().mockResolvedValue({ id: 'sale' }),
@@ -65,6 +70,18 @@ describe('SalesService FEFO', () => {
     expect(tx.product.findFirst).toHaveBeenCalledTimes(3);
     expect(tx.batch.updateManyAndReturn.mock.calls.map(([args]) => args.where.id)).toEqual(['earlier', 'earlier', 'earlier']);
     expect(tx.sale.create).not.toHaveBeenCalled();
+  });
+
+  it('retries PostgreSQL serialization failures wrapped by the Prisma adapter', async () => {
+    const { service, tx, prisma } = setup();
+    const serializationFailure = Object.assign(new Error('Prisma adapter query error'), {
+      code: 'P2010',
+      meta: { driverAdapterError: { cause: { originalCode: '40001' } } },
+    });
+    tx.$queryRaw.mockRejectedValueOnce(serializationFailure);
+
+    await expect(service.create(input, 'cashier')).resolves.toMatchObject({ total: '80' });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
   });
 
   it('exposes linked balances and cashier without misrepresenting legacy balances', async () => {
