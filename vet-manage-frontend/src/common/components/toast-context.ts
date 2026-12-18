@@ -9,7 +9,8 @@ export type ToastContextValue = {
     message: string,
     actionLabel?: string,
     type?: ConfirmType,
-    cancelLabel?: string
+    cancelLabel?: string,
+    title?: string
   ) => Promise<boolean>;
 };
 

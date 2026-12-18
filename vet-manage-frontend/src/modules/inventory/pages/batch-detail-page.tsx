@@ -10,6 +10,7 @@ import {
 import { inventoryApi } from '../services/inventory-api';
 import type { BatchDetail, BatchInventoryMovement, InventoryMovementType } from '../types';
 import './batch-detail-page.css';
+import { formatDate, formatDateTime } from '../schemas/date-format';
 
 const MOVEMENT_LABELS: Record<InventoryMovementType, string> = {
   ENTRADA: 'Entrada',
@@ -206,7 +207,7 @@ export function BatchDetailPage() {
                 <tbody>
                   <tr><th scope="row">Código del lote</th><td><span className="code-pill">{currentBatch.code}</span></td></tr>
                   <tr><th scope="row">Producto</th><td><Link to={`/inventory/products/${currentBatch.productId}`}>{currentBatch.product.name} <small>({currentBatch.product.code})</small></Link></td></tr>
-                  <tr><th scope="row">Fecha de caducidad</th><td><time dateTime={currentBatch.expirationDate}>{currentBatch.expirationDate}</time></td></tr>
+                  <tr><th scope="row">Fecha de caducidad</th><td><time dateTime={currentBatch.expirationDate}>{formatDate(currentBatch.expirationDate)}</time></td></tr>
                   <tr><th scope="row">Cantidad inicial</th><td>{currentBatch.initialQuantity}</td></tr>
                   <tr><th scope="row">Unidades disponibles en el lote</th><td className="price-cell">{currentBatch.availableQuantity}</td></tr>
                   <tr><th scope="row">Stock total del producto</th><td>{currentBatch.product.stock}</td></tr>
@@ -321,7 +322,7 @@ export function BatchDetailPage() {
                   <tbody>
                     {currentMovements.map((movement) => (
                       <tr key={movement.id}>
-                        <td><time dateTime={movement.occurredAt}>{new Date(movement.occurredAt).toLocaleString()}</time></td>
+                        <td><time dateTime={movement.occurredAt}>{formatDateTime(movement.occurredAt)}</time></td>
                         <td>{MOVEMENT_LABELS[movement.type]}</td>
                         <td>{movement.type === 'AJUSTE' ? 'Lote' : 'Producto'}</td>
                         <td>{movement.stockBefore}</td>
