@@ -1,7 +1,7 @@
-import { getBlob, getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
+import { getBlobWithHeaders, getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
 import { isApiResponse } from '../../../infrastructure/api/api-response';
 import type { ReturnableSaleItem, SaleReturnDraft, SaleReturnResult } from '../types';
-import type { BatchDetail, BatchEntryDraft, BatchEntryResult, BatchInventoryMovement, BatchStockAdjustmentDraft, BatchStockAdjustmentResult, BatchWriteOffDraft, BatchWriteOffResult, CatalogItem, ClinicalUseDraft, ClinicalUseResult, Consultation, ExpirationAlert, InventoryCategory, InventoryMovementsPage, LowStockAlert, Product, ProductCreateDraft, ProductDetail, ProductDraft, ProductSearchFilters, Promotion, PromotionDraft, Sale, SaleDraft } from '../types';
+import type { BatchDetail, BatchEntryDraft, BatchEntryResult, BatchInventoryMovement, BatchStockAdjustmentDraft, BatchStockAdjustmentResult, BatchWriteOffDraft, BatchWriteOffResult, CatalogItem, ClinicalUseDraft, ClinicalUseResult, Consultation, ExpirationAlert, ExpiredBatchesReportHistoryItem, InventoryCategory, InventoryMovementsPage, LowStockAlert, Product, ProductCreateDraft, ProductDetail, ProductDraft, ProductSearchFilters, Promotion, PromotionDraft, Sale, SaleDraft } from '../types';
 
 function parseLowStockAlerts(payload: unknown): LowStockAlert[] {
   if (!Array.isArray(payload)) throw new Error('La respuesta de alertas de stock no es válida');
@@ -36,9 +36,14 @@ function parseLowStockAlerts(payload: unknown): LowStockAlert[] {
 }
 
 export const inventoryApi = {
-  async downloadExpiredBatchesReport(): Promise<{ kind: 'pdf'; blob: Blob } | { kind: 'empty'; message: string }> {
-    const blob = await getBlob('/inventory/reports/expired-batches');
-    if (blob.type.toLowerCase().includes('application/pdf')) return { kind: 'pdf', blob };
+  async downloadExpiredBatchesReport(): Promise<{ kind: 'pdf'; blob: Blob; confirmationId: string } | { kind: 'empty'; message: string }> {
+    const response = await getBlobWithHeaders('/inventory/reports/expired-batches');
+    const { blob } = response;
+    if (blob.type.toLowerCase().includes('application/pdf')) {
+      const confirmationId = response.headers.get('X-Expired-Batches-Confirmation-Id');
+      if (!confirmationId) throw new Error('No se recibió la confirmación temporal del reporte.');
+      return { kind: 'pdf', blob, confirmationId };
+    }
 
     let payload: unknown;
     try {
@@ -51,6 +56,19 @@ export const inventoryApi = {
     }
     if (isApiResponse<unknown>(payload) && !payload.success) throw new Error(payload.message);
     throw new Error('La respuesta del reporte no es válida.');
+  },
+  listExpiredBatchesReportHistory() {
+    return getJson<ExpiredBatchesReportHistoryItem[]>('/inventory/reports/expired-batches/history');
+  },
+  confirmSavedExpiredBatchesReport(confirmationId: string) {
+    return postJson<{ id: string }, { confirmationId: string }>(
+      '/inventory/reports/expired-batches/history/confirm', { confirmationId },
+    );
+  },
+  cancelPreparedExpiredBatchesReport(confirmationId: string) {
+    return postJson<null, { confirmationId: string }>(
+      '/inventory/reports/expired-batches/history/cancel', { confirmationId },
+    );
   },
   registerBatchWriteOff(draft: BatchWriteOffDraft) {
     return postJson<BatchWriteOffResult, BatchWriteOffDraft>('/inventory/write-offs', draft);
