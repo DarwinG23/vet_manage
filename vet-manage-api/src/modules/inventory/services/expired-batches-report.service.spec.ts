@@ -6,9 +6,26 @@ const NOW = new Date('2026-12-04T18:30:00.000Z');
 function createPrisma(lots: Array<Record<string, unknown>>) {
   return {
     batch: { findMany: vi.fn().mockResolvedValue(lots) },
+    expiredBatchesReportRun: {
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     user: {
       findUnique: vi.fn().mockResolvedValue({ person: { firstName: 'María', lastName: 'Pérez' } }),
     },
+  };
+}
+
+function createRedis() {
+  const entries = new Map<string, string>();
+  return {
+    entries,
+    set: vi.fn(async (key: string, value: string) => {
+      entries.set(key, value);
+      return 'OK';
+    }),
+    get: vi.fn(async (key: string) => entries.get(key) ?? null),
+    del: vi.fn(async (key: string) => Number(entries.delete(key))),
   };
 }
 
@@ -27,7 +44,8 @@ describe('ExpiredBatchesReportService HU-14', () => {
         product: { name: 'Shampoo dermatológico', category: { name: 'Higiene' } },
       },
     ]);
-    const service = new ExpiredBatchesReportService(prisma as never);
+    const redis = createRedis();
+    const service = new ExpiredBatchesReportService(prisma as never, redis as never);
 
     const report = await service.generate('manager-1', NOW);
 
@@ -68,16 +86,27 @@ describe('ExpiredBatchesReportService HU-14', () => {
       where: { id: 'manager-1' },
       select: { person: { select: { firstName: true, lastName: true } } },
     });
+    expect(prisma.expiredBatchesReportRun.createMany).not.toHaveBeenCalled();
+    expect(report?.confirmationId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(redis.set).toHaveBeenCalledWith(
+      `expired-batches-report:pending:${report?.confirmationId}`,
+      JSON.stringify({ managerId: 'manager-1', generatedAt: NOW.toISOString(), lotCount: 2, totalUnits: 8 }),
+      'EX',
+      900,
+    );
     expect(prisma.batch).not.toHaveProperty('update');
     expect(prisma.product).toBeUndefined();
   });
 
   it('no genera un PDF ni consulta el nombre del gerente cuando no hay lotes elegibles', async () => {
     const prisma = createPrisma([]);
-    const service = new ExpiredBatchesReportService(prisma as never);
+    const redis = createRedis();
+    const service = new ExpiredBatchesReportService(prisma as never, redis as never);
 
     await expect(service.generate('manager-1', NOW)).resolves.toBeNull();
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    expect(prisma.expiredBatchesReportRun.createMany).not.toHaveBeenCalled();
+    expect(redis.set).not.toHaveBeenCalled();
   });
 
   it('no genera el PDF si el usuario responsable no se encuentra', async () => {
@@ -86,12 +115,81 @@ describe('ExpiredBatchesReportService HU-14', () => {
       product: { name: 'Alimento para perro', category: { name: 'Alimentos' } },
     }]);
     prisma.user.findUnique.mockResolvedValue(null);
-    const service = new ExpiredBatchesReportService(prisma as never);
+    const service = new ExpiredBatchesReportService(prisma as never, createRedis() as never);
 
     await expect(service.generate('missing-manager', NOW)).rejects.toMatchObject({
       statusCode: 404,
       message: 'No se encontró el gerente que genera el reporte',
     });
+  });
+
+  it('consulta las generaciones más recientes con el nombre del gerente y los totales', async () => {
+    const prisma = createPrisma([]);
+    prisma.expiredBatchesReportRun.findMany.mockResolvedValue([{
+      id: 'run-1',
+      generatedAt: NOW,
+      lotCount: 3,
+      totalUnits: 171,
+      manager: { person: { firstName: 'María', lastName: 'Pérez' } },
+    }]);
+    const service = new ExpiredBatchesReportService(prisma as never, createRedis() as never);
+
+    await expect(service.listHistory()).resolves.toEqual([{
+      id: 'run-1',
+      generatedAt: NOW.toISOString(),
+      managerName: 'María Pérez',
+      lotCount: 3,
+      totalUnits: 171,
+    }]);
+    expect(prisma.expiredBatchesReportRun.findMany).toHaveBeenCalledWith({
+      take: 50,
+      orderBy: [{ generatedAt: 'desc' }, { id: 'desc' }],
+      include: { manager: { select: { person: { select: { firstName: true, lastName: true } } } } },
+    });
+  });
+
+  it('guarda en el historial únicamente cuando se confirma el reporte preparado', async () => {
+    const prisma = createPrisma([]);
+    const redis = createRedis();
+    const confirmationId = '9e58ac27-bd74-48ec-8bec-92d72f9a48e2';
+    redis.entries.set(`expired-batches-report:pending:${confirmationId}`, JSON.stringify({
+      managerId: 'manager-1', generatedAt: NOW.toISOString(), lotCount: 2, totalUnits: 8,
+    }));
+    const service = new ExpiredBatchesReportService(prisma as never, redis as never);
+
+    await expect(service.confirmSavedReport('manager-1', confirmationId)).resolves.toEqual({ id: confirmationId });
+
+    expect(prisma.expiredBatchesReportRun.createMany).toHaveBeenCalledWith({
+      data: [{
+        id: confirmationId, managerId: 'manager-1', generatedAt: NOW, lotCount: 2, totalUnits: 8,
+      }],
+      skipDuplicates: true,
+    });
+    expect(redis.del).toHaveBeenCalledWith(`expired-batches-report:pending:${confirmationId}`);
+  });
+
+  it('cancelar una preparación elimina la confirmación pendiente sin crear historial', async () => {
+    const prisma = createPrisma([]);
+    const redis = createRedis();
+    const confirmationId = '9e58ac27-bd74-48ec-8bec-92d72f9a48e2';
+    redis.entries.set(`expired-batches-report:pending:${confirmationId}`, JSON.stringify({ managerId: 'manager-1' }));
+    const service = new ExpiredBatchesReportService(prisma as never, redis as never);
+
+    await service.cancelPreparedReport('manager-1', confirmationId);
+
+    expect(redis.entries.has(`expired-batches-report:pending:${confirmationId}`)).toBe(false);
+    expect(prisma.expiredBatchesReportRun.createMany).not.toHaveBeenCalled();
+  });
+
+  it('no permite confirmar una preparación generada por otro usuario', async () => {
+    const prisma = createPrisma([]);
+    const redis = createRedis();
+    const confirmationId = '9e58ac27-bd74-48ec-8bec-92d72f9a48e2';
+    redis.entries.set(`expired-batches-report:pending:${confirmationId}`, JSON.stringify({ managerId: 'manager-1' }));
+    const service = new ExpiredBatchesReportService(prisma as never, redis as never);
+
+    await expect(service.confirmSavedReport('manager-2', confirmationId)).rejects.toMatchObject({ statusCode: 403 });
+    expect(prisma.expiredBatchesReportRun.createMany).not.toHaveBeenCalled();
   });
 });
 

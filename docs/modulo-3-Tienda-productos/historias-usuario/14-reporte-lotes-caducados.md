@@ -54,6 +54,25 @@ Cuando el gerente genera el reporte de lotes caducados
 Entonces el sistema no incluye ese lote en el reporte.
 ```
 
+### Escenario 5: Conservar el historial de reportes generados
+
+```gherkin
+Dado que el gerente ha iniciado sesión y existen lotes caducados con unidades disponibles
+Cuando guarda el PDF generado
+Entonces el sistema registra la fecha y hora de generación, el gerente responsable, la cantidad de lotes incluidos y el total de unidades caducadas
+Y muestra la generación en el historial de reportes, desde la más reciente hasta la más antigua
+Y no registra una generación cuando no se crea el PDF porque no existen lotes elegibles.
+```
+
+### Escenario 6: Cancelar el guardado del PDF
+
+```gherkin
+Dado que el sistema preparó el PDF de lotes caducados
+Cuando el gerente pulsa «Cancelar» antes de guardar o cancela el selector de guardado del navegador
+Entonces el sistema no registra la generación en el historial
+Y permite volver a intentar guardar el reporte preparado.
+```
+
 ## Reglas del reporte
 
 - Se incluyen únicamente lotes cuya fecha de caducidad sea anterior a la fecha actual y que tengan más de cero unidades disponibles.
@@ -61,3 +80,6 @@ Entonces el sistema no incluye ese lote en el reporte.
 - Los lotes se ordenan por fecha de caducidad ascendente, desde la más antigua hasta la más reciente.
 - La generación del PDF es de consulta y no descuenta ni modifica existencias.
 - Si no hay lotes que cumplan las condiciones, no se genera el PDF y se muestra el mensaje indicado en el escenario 2.
+- Solo los PDF cuyo guardado se completó o fue confirmado explícitamente se incorporan al historial de reportes.
+- Pulsar «Cancelar» antes de iniciar el guardado no crea un registro en el historial.
+- En navegadores con selector de guardado, una cancelación del selector no crea un registro en el historial.

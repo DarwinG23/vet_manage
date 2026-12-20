@@ -65,7 +65,7 @@ export function getJson<T>(path: string): Promise<T> {
   return requestJson<T>(path);
 }
 
-async function requestBlob(path: string, retried = false): Promise<Blob> {
+async function requestBlob(path: string, retried = false): Promise<Response> {
   const token = sessionToken.get();
   const response = await fetch(`${env.apiUrl}${path}`, {
     method: 'GET',
@@ -87,11 +87,16 @@ async function requestBlob(path: string, retried = false): Promise<Blob> {
     throw new ApiError(`API request failed with status ${response.status}`, response.status);
   }
 
-  return response.blob();
+  return response;
 }
 
-export function getBlob(path: string): Promise<Blob> {
-  return requestBlob(path);
+export async function getBlob(path: string): Promise<Blob> {
+  return (await requestBlob(path)).blob();
+}
+
+export async function getBlobWithHeaders(path: string): Promise<{ blob: Blob; headers: Headers }> {
+  const response = await requestBlob(path);
+  return { blob: await response.blob(), headers: response.headers };
 }
 
 export function postJson<TResponse, TBody>(path: string, body: TBody, headers?: Record<string, string>): Promise<TResponse> {

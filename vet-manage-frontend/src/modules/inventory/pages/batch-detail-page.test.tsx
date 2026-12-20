@@ -122,6 +122,8 @@ describe('BatchDetailPage manual stock adjustment (HU-11)', () => {
     expect(await screen.findByRole('row', { name: /Unidades disponibles en el lote.*18/ })).toBeInTheDocument();
     expect(screen.getByRole('row', { name: /Stock total del producto.*28/ })).toBeInTheDocument();
     expect(await screen.findByText('Ajuste manual')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Ajuste manual de existencias' })).toBeInTheDocument();
+    expect(screen.queryByText('HU-11')).not.toBeInTheDocument();
     expect(inventoryApi.listBatchMovements).toHaveBeenCalledTimes(2);
     expect(showToast).toHaveBeenCalledWith('Ajuste de existencias registrado correctamente.', 'success');
   });

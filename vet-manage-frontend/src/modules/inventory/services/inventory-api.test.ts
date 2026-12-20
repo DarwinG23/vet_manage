@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getBlob, getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
+import { getBlobWithHeaders, getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
 import type { InventoryCategory, ProductCreateDraft, ProductDetail, ProductDraft } from '../types';
 import { inventoryApi } from './inventory-api';
 
 vi.mock('../../../infrastructure/api/http-client', () => ({
-  getBlob: vi.fn(),
+  getBlobWithHeaders: vi.fn(),
   getJson: vi.fn(),
   patchJson: vi.fn(),
   postJson: vi.fn(),
@@ -20,23 +20,51 @@ describe('inventoryApi.downloadExpiredBatchesReport (HU-14)', () => {
 
   it('descarga el PDF del endpoint de reportes de inventario', async () => {
     const blob = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
-    vi.mocked(getBlob).mockResolvedValue(blob);
+    const confirmationId = '9e58ac27-bd74-48ec-8bec-92d72f9a48e2';
+    vi.mocked(getBlobWithHeaders).mockResolvedValue({
+      blob,
+      headers: new Headers({ 'X-Expired-Batches-Confirmation-Id': confirmationId }),
+    });
 
-    await expect(inventoryApi.downloadExpiredBatchesReport()).resolves.toEqual({ kind: 'pdf', blob });
-    expect(getBlob).toHaveBeenCalledWith('/inventory/reports/expired-batches');
+    await expect(inventoryApi.downloadExpiredBatchesReport()).resolves.toEqual({ kind: 'pdf', blob, confirmationId });
+    expect(getBlobWithHeaders).toHaveBeenCalledWith('/inventory/reports/expired-batches');
   });
 
   it('interpreta el mensaje de respuesta cuando no hay lotes elegibles', async () => {
-    vi.mocked(getBlob).mockResolvedValue(new Blob([JSON.stringify({
-      statusCode: 200,
-      success: true,
-      message: 'No hay lotes caducados con unidades disponibles',
-      data: null,
-    })], { type: 'application/json' }));
+    vi.mocked(getBlobWithHeaders).mockResolvedValue({
+      blob: new Blob([JSON.stringify({
+        statusCode: 200,
+        success: true,
+        message: 'No hay lotes caducados con unidades disponibles',
+        data: null,
+      })], { type: 'application/json' }),
+      headers: new Headers(),
+    });
 
     await expect(inventoryApi.downloadExpiredBatchesReport()).resolves.toEqual({
       kind: 'empty', message: 'No hay lotes caducados con unidades disponibles',
     });
+  });
+
+  it('consulta el historial persistido de generaciones de reportes HU-14', async () => {
+    const history = [{
+      id: 'run-1', generatedAt: '2026-12-20T18:00:00.000Z', managerName: 'María Pérez', lotCount: 2, totalUnits: 12,
+    }];
+    vi.mocked(getJson).mockResolvedValue(history as never);
+
+    await expect(inventoryApi.listExpiredBatchesReportHistory()).resolves.toEqual(history);
+    expect(getJson).toHaveBeenCalledWith('/inventory/reports/expired-batches/history');
+  });
+
+  it('confirma el guardado y cancela una preparación sin registrarla', async () => {
+    const confirmationId = '9e58ac27-bd74-48ec-8bec-92d72f9a48e2';
+    vi.mocked(postJson).mockResolvedValue({ id: confirmationId } as never);
+
+    await inventoryApi.confirmSavedExpiredBatchesReport(confirmationId);
+    await inventoryApi.cancelPreparedExpiredBatchesReport(confirmationId);
+
+    expect(postJson).toHaveBeenNthCalledWith(1, '/inventory/reports/expired-batches/history/confirm', { confirmationId });
+    expect(postJson).toHaveBeenNthCalledWith(2, '/inventory/reports/expired-batches/history/cancel', { confirmationId });
   });
 });
 

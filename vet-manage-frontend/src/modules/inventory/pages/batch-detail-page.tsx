@@ -226,7 +226,6 @@ export function BatchDetailPage() {
             <section className="catalog-card batch-adjustment-card" aria-labelledby="batch-adjustment-title">
               <div className="catalog-card__heading">
                 <div>
-                  <span className="eyebrow">HU-11</span>
                   <h3 id="batch-adjustment-title">Ajuste manual de existencias</h3>
                   <p>Ingresa el saldo contado y explica el motivo del ajuste.</p>
                 </div>

@@ -80,6 +80,7 @@ model User {
   deactivatedPatients Patient[]   @relation("PatientDeactivatedBy")
   clinicalHistoriesCreated ClinicalHistory[] @relation("ClinicalHistoryCreatedBy")
   clinicalHistoryCorrectionsCreated ClinicalHistoryCorrection[] @relation("ClinicalHistoryCorrectionCreatedBy")
+  expiredBatchesReportRuns ExpiredBatchesReportRun[]
 
   // agendamiento de Citas
   horariosBase            HorarioBase[]    @relation("HorarioBaseVeterinario")

@@ -231,3 +231,18 @@ model ProductReturn {
   @@index([saleDetailId])
   @@map("product_returns")
 }
+
+// HU-14: auditoría de los reportes de lotes caducados generados por Gerencia.
+model ExpiredBatchesReportRun {
+  id         String   @id @default(uuid()) @db.Uuid
+  managerId  String   @map("manager_id") @db.Uuid
+  generatedAt DateTime @default(now()) @map("generated_at")
+  lotCount   Int      @map("lot_count")
+  totalUnits Int      @map("total_units")
+
+  manager User @relation(fields: [managerId], references: [id], onDelete: Restrict)
+
+  @@index([generatedAt])
+  @@index([managerId, generatedAt])
+  @@map("expired_batches_report_runs")
+}

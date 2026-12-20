@@ -8,6 +8,7 @@ async function bootstrap() {
   app.enableCors({
     origin: process.env.CORS_ORIGIN?.split(',').map((origin) => origin.trim()) ?? true,
     credentials: true,
+    exposedHeaders: ['X-Expired-Batches-Confirmation-Id'],
   });
   app.setGlobalPrefix(process.env.API_PREFIX ?? 'api/v1');
   app.useGlobalFilters(new GlobalExceptionFilter());
