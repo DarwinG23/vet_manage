@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
+import { getBlob, getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
 import type { InventoryCategory, ProductCreateDraft, ProductDetail, ProductDraft } from '../types';
 import { inventoryApi } from './inventory-api';
 
 vi.mock('../../../infrastructure/api/http-client', () => ({
+  getBlob: vi.fn(),
   getJson: vi.fn(),
   patchJson: vi.fn(),
   postJson: vi.fn(),
@@ -13,6 +14,31 @@ const categories: InventoryCategory[] = [
   { id: 'category-1', name: 'Accesorios', vatRate: '12.5' },
   { id: 'category-2', name: 'Alimentos', vatRate: null },
 ];
+
+describe('inventoryApi.downloadExpiredBatchesReport (HU-14)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('descarga el PDF del endpoint de reportes de inventario', async () => {
+    const blob = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
+    vi.mocked(getBlob).mockResolvedValue(blob);
+
+    await expect(inventoryApi.downloadExpiredBatchesReport()).resolves.toEqual({ kind: 'pdf', blob });
+    expect(getBlob).toHaveBeenCalledWith('/inventory/reports/expired-batches');
+  });
+
+  it('interpreta el mensaje de respuesta cuando no hay lotes elegibles', async () => {
+    vi.mocked(getBlob).mockResolvedValue(new Blob([JSON.stringify({
+      statusCode: 200,
+      success: true,
+      message: 'No hay lotes caducados con unidades disponibles',
+      data: null,
+    })], { type: 'application/json' }));
+
+    await expect(inventoryApi.downloadExpiredBatchesReport()).resolves.toEqual({
+      kind: 'empty', message: 'No hay lotes caducados con unidades disponibles',
+    });
+  });
+});
 
 describe('inventoryApi HU-18a', () => {
   it('consulta las líneas de la venta y envía la clave de confirmación al registrar', () => {

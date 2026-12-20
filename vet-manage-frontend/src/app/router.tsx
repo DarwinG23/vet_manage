@@ -18,6 +18,7 @@ import { PromotionCreatePage } from '../modules/inventory/pages/promotion-create
 import { ClinicalUsePage } from '../modules/inventory/pages/clinical-use-page';
 import { InventoryMovementsPage } from '../modules/inventory/pages/inventory-movements-page';
 import { LowStockAlertsPage } from '../modules/inventory/pages/low-stock-alerts-page';
+import { ExpiredBatchesReportPage } from '../modules/inventory/pages/expired-batches-report-page';
 import { PatientsPage } from '../modules/pets/pages/patients-page';
 import { CatalogPage } from '../modules/inventory/pages/catalog-page';
 import { ProductDetailPage } from '../modules/inventory/pages/product-detail-page';
@@ -59,6 +60,7 @@ const router = createBrowserRouter(
           {schedulingRoutes}
           <Route path="inventory/products" element={<RequirePermission permission="inventory:read"><ProductsPage /></RequirePermission>} />
           <Route path="inventory/low-stock-alerts" element={<RequirePermission permission="inventory:read"><LowStockAlertsPage /></RequirePermission>} />
+          <Route path="inventory/reports/expired-batches" element={<RequirePermission permission="inventory:read-reports"><ExpiredBatchesReportPage /></RequirePermission>} />
           <Route path="inventory/products/new" element={<RequirePermission permission="inventory:manage-products"><ProductFormPage /></RequirePermission>} />
           <Route path="inventory/products/:id/edit" element={<RequirePermission permission="inventory:manage-products"><ProductFormPage /></RequirePermission>} />
           <Route path="inventory/categories" element={<RequirePermission permission="inventory:read"><CatalogPage type="category" /></RequirePermission>} />

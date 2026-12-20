@@ -44,4 +44,14 @@ describe('AppShell inventory navigation (HU-04)', () => {
 
     expect(screen.queryByRole('link', { name: 'Alertas de stock bajo' })).not.toBeInTheDocument();
   });
+
+  it('shows the expired-lots report only to users with inventory:read-reports', () => {
+    const { unmount } = renderNavigation(['inventory:read']);
+    expect(screen.queryByRole('link', { name: 'Reporte de lotes caducados' })).not.toBeInTheDocument();
+    unmount();
+
+    renderNavigation(['inventory:read-reports']);
+    expect(screen.getByRole('link', { name: 'Reporte de lotes caducados' }))
+      .toHaveAttribute('href', '/inventory/reports/expired-batches');
+  });
 });

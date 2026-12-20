@@ -1,4 +1,5 @@
-import { getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
+import { getBlob, getJson, patchJson, postJson } from '../../../infrastructure/api/http-client';
+import { isApiResponse } from '../../../infrastructure/api/api-response';
 import type { ReturnableSaleItem, SaleReturnDraft, SaleReturnResult } from '../types';
 import type { BatchDetail, BatchEntryDraft, BatchEntryResult, BatchInventoryMovement, BatchStockAdjustmentDraft, BatchStockAdjustmentResult, BatchWriteOffDraft, BatchWriteOffResult, CatalogItem, ClinicalUseDraft, ClinicalUseResult, Consultation, ExpirationAlert, InventoryCategory, InventoryMovementsPage, LowStockAlert, Product, ProductCreateDraft, ProductDetail, ProductDraft, ProductSearchFilters, Promotion, PromotionDraft, Sale, SaleDraft } from '../types';
 
@@ -35,6 +36,22 @@ function parseLowStockAlerts(payload: unknown): LowStockAlert[] {
 }
 
 export const inventoryApi = {
+  async downloadExpiredBatchesReport(): Promise<{ kind: 'pdf'; blob: Blob } | { kind: 'empty'; message: string }> {
+    const blob = await getBlob('/inventory/reports/expired-batches');
+    if (blob.type.toLowerCase().includes('application/pdf')) return { kind: 'pdf', blob };
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(await blob.text());
+    } catch {
+      throw new Error('La respuesta del reporte no es válida.');
+    }
+    if (isApiResponse<null>(payload) && payload.success && payload.message === 'No hay lotes caducados con unidades disponibles') {
+      return { kind: 'empty', message: payload.message };
+    }
+    if (isApiResponse<unknown>(payload) && !payload.success) throw new Error(payload.message);
+    throw new Error('La respuesta del reporte no es válida.');
+  },
   registerBatchWriteOff(draft: BatchWriteOffDraft) {
     return postJson<BatchWriteOffResult, BatchWriteOffDraft>('/inventory/write-offs', draft);
   },

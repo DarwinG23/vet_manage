@@ -13,10 +13,12 @@ import { SaleReturnsController } from '../sales/sale-returns.controller.js';
 import { SaleReturnsService } from '../sales/services/sale-returns.service.js';
 import { PromotionsController } from './promotions.controller.js';
 import { PromotionsService } from './services/promotions.service.js';
+import { ExpiredBatchesReportController } from './expired-batches-report.controller.js';
+import { ExpiredBatchesReportService } from './services/expired-batches-report.service.js';
 
 @Module({
   imports: [PrismaModule, IdentityModule],
-  controllers: [InventoryController, SalesController, SaleReturnsController, InventoryMovementsController, PromotionsController, ClinicalUsesController],
-  providers: [InventoryService, SalesService, SaleReturnsService, InventoryMovementsService, PromotionsService, ClinicalUsesService],
+  controllers: [InventoryController, SalesController, SaleReturnsController, InventoryMovementsController, PromotionsController, ClinicalUsesController, ExpiredBatchesReportController],
+  providers: [InventoryService, SalesService, SaleReturnsService, InventoryMovementsService, PromotionsService, ClinicalUsesService, ExpiredBatchesReportService],
 })
 export class InventoryModule {}
