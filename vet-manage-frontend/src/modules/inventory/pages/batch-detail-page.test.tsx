@@ -80,6 +80,13 @@ describe('BatchDetailPage manual stock adjustment (HU-11)', () => {
     expect(screen.queryByRole('heading', { name: 'Ajuste manual de existencias' })).not.toBeInTheDocument();
   });
 
+  it('DEF-014: muestra la caducidad y la fecha de los movimientos en día/mes/año', async () => {
+    renderPage();
+    expect(await screen.findByText('23/10/2027')).toBeInTheDocument();
+    expect(screen.getByText('26/11/2026 07:00')).toBeInTheDocument();
+    expect(screen.queryByText('2027-10-23')).not.toBeInTheDocument();
+  });
+
   it('muestra configurar promoción solo con el permiso específico y preselecciona el lote', async () => {
     const { unmount } = renderPage(['inventory:read', 'inventory:configure-promotions']);
 
